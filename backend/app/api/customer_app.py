@@ -14,7 +14,8 @@ from backend.app.models.entities import (
 )
 from backend.app.services.bill_pdf import render_bills_pdf
 from backend.app.services import notifications
-from backend.app.services.attachments import save_photos
+from backend.app.services.attachments import save_photo, save_photos
+from backend.app.services.payment_proofs import create_proof, list_proofs, proof_dict
 from backend.app.services.billing_service import (bill_to_dict, build_statement, get_business_profile, main_product,
                                                   outstanding_parts,
                                                   resolve_bill_period)
@@ -236,6 +237,34 @@ def bill_pdf(bill_id: int, customer: Customer = Depends(get_current_customer), d
     pdf = render_bills_pdf([bill_to_dict(inv)], get_business_profile(db))
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="{inv.invoice_number}.pdf"'})
+
+
+# ---- Payment screenshots: the dairy checks them and records the payment ----
+
+@router.get("/payment-proofs")
+def my_payment_proofs(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    return [proof_dict(db, p) for p in list_proofs(db, customer_id=customer.id, limit=30)]
+
+
+@router.post("/payment-proofs")
+async def send_payment_proof(
+    amount: float = Form(...),
+    paid_on: Optional[date] = Form(None),
+    bill_id: Optional[int] = Form(None),
+    reference_number: Optional[str] = Form(None),
+    note: Optional[str] = Form(None),
+    photo: UploadFile = File(...),
+    customer: Customer = Depends(get_current_customer),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not photo or not photo.filename:
+        raise HTTPException(status_code=400, detail="Add the payment screenshot")
+    proof = create_proof(db, customer, amount, paid_on, bill_id, reference_number, note)
+    await save_photo(db, photo, "payment_proof", proof.id, user.id)
+    db.commit()
+    return {"status": "success", "message": "Screenshot sent. The dairy will check it and record your payment.",
+            "proof": proof_dict(db, proof)}
 
 
 # ---- Claims: spoiled / short / not delivered milk ----

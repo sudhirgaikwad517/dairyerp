@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from backend.app.api.driver_api import _driver_deliveries_query
 from backend.app.core.security import ADMIN_ROLES, get_current_user
 from backend.app.database import get_db
-from backend.app.models.entities import Attachment, Customer, Delivery, DeliveryClaim, User
+from backend.app.models.entities import Attachment, Customer, Delivery, DeliveryClaim, PaymentProof, User
 from backend.app.services.attachments import attachment_path
 
 router = APIRouter(prefix="/files", tags=["Files"])
@@ -22,6 +22,10 @@ def _can_view(db: Session, user: User, att: Attachment) -> bool:
         if att.owner_type == "claim":
             return db.query(DeliveryClaim).filter(
                 DeliveryClaim.id == att.owner_id, DeliveryClaim.customer_id == customer.id
+            ).first() is not None
+        if att.owner_type == "payment_proof":  # their own payment screenshot
+            return db.query(PaymentProof).filter(
+                PaymentProof.id == att.owner_id, PaymentProof.customer_id == customer.id
             ).first() is not None
         if att.owner_type == "delivery":  # proof of their own delivery
             return db.query(Delivery).filter(

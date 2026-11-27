@@ -14,6 +14,7 @@ from backend.app.services.billing_service import (
     bill_to_dict, delete_bill, generate_bills, get_business_profile, period_label,
     delivery_range, preview_bills, record_bill_payment, resolve_bill_period
 )
+from backend.app.services.payment_proofs import list_proofs, mark_recorded, pending_proof, proof_dict, reject_proof
 
 router = APIRouter(tags=["Billing"])
 
@@ -30,6 +31,7 @@ class BillPaymentSchema(BaseModel):
     amount: float
     payment_date: Optional[date] = None
     payment_method: str = "upi"
+    proof_id: Optional[int] = None  # the customer's payment screenshot this entry is for
     reference_number: Optional[str] = None
 
 
@@ -177,9 +179,32 @@ def add_bill_payment(bill_id: int, payload: BillPaymentSchema, db: Session = Dep
     inv = db.query(Invoice).filter(Invoice.id == bill_id, Invoice.bill_type.isnot(None)).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Bill not found")
+    proof = pending_proof(db, payload.proof_id) if payload.proof_id else None
+    if proof and proof.customer_id != inv.customer_id:
+        raise HTTPException(status_code=400, detail="This screenshot is from another customer")
     payment = record_bill_payment(db, inv, payload.amount, payload.payment_date or date.today(),
                                   payload.payment_method, payload.reference_number)
+    if proof:
+        mark_recorded(proof, payment.id)
+        db.commit()
     return {"status": "success", "payment_number": payment.payment_number, "bill": bill_to_dict(inv)}
+
+
+class RejectProofSchema(BaseModel):
+    note: str
+
+
+@router.get("/billing/payment-proofs")
+def payment_proofs(status: Optional[str] = "pending", customer_id: Optional[int] = None, db: Session = Depends(get_db)):
+    """Payment screenshots sent from the customer app; pending ones wait for the dairy to record or reject."""
+    return [proof_dict(db, p, for_admin=True) for p in list_proofs(db, status or None, customer_id)]
+
+
+@router.post("/billing/payment-proofs/{proof_id}/reject")
+def reject_payment_proof(proof_id: int, payload: RejectProofSchema, db: Session = Depends(get_db)):
+    reject_proof(db, pending_proof(db, proof_id), payload.note)
+    db.commit()
+    return {"status": "success"}
 
 
 def _hhmm(value: str, error: str) -> str:

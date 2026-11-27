@@ -635,3 +635,50 @@ class NoticeList {
         ((j['items'] as List?) ?? []).map((e) => AppNotice.fromJson(e as Map<String, dynamic>)).toList(),
       );
 }
+
+/// A payment screenshot the customer sent; the dairy checks it and records the payment.
+class PaymentProofItem {
+  final int id;
+  final int? billId;
+  final String? billNumber;
+  final String? billPeriod;
+  final double amount;
+  final DateTime paidOn;
+  final String? referenceNumber;
+  final String? note;
+  final String status; // pending | recorded | rejected
+  final String? adminNote;
+  final List<int> photoIds;
+
+  PaymentProofItem({
+    required this.id,
+    this.billId,
+    this.billNumber,
+    this.billPeriod,
+    required this.amount,
+    required this.paidOn,
+    this.referenceNumber,
+    this.note,
+    required this.status,
+    this.adminNote,
+    this.photoIds = const [],
+  });
+
+  bool get isPending => status == 'pending';
+  bool get isRecorded => status == 'recorded';
+  bool get isRejected => status == 'rejected';
+
+  factory PaymentProofItem.fromJson(Map<String, dynamic> json) => PaymentProofItem(
+        id: json['id'],
+        billId: json['bill_id'],
+        billNumber: json['bill_number'],
+        billPeriod: json['bill_period'],
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        paidOn: DateTime.parse(json['paid_on']),
+        referenceNumber: json['reference_number'],
+        note: json['note'],
+        status: json['status'] ?? 'pending',
+        adminNote: json['admin_note'],
+        photoIds: ((json['photo_ids'] as List?) ?? []).map((e) => (e as num).toInt()).toList(),
+      );
+}

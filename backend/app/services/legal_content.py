@@ -70,7 +70,7 @@ We do **not** collect your location, contacts, call logs, SMS, or any advertisin
 
 ## 3. Phone permissions
 
-- **Camera / photos**: used only when you choose to take or pick a photo for a problem report. Only the photos you select are uploaded.
+- **Camera / photos**: used only when you choose to take or pick a photo for a problem report or a payment screenshot. Only the photos you select are uploaded.
 - **Phone dialer**: the "Call Dairy" button opens your phone's dialer; the App does not make calls itself.
 - **Internet**: to talk to the Dairy's server.
 

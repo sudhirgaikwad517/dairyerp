@@ -246,6 +246,39 @@ class ApiService {
     return ClaimItem.fromJson(data['claim']);
   }
 
+  // ---- Payment screenshots (the dairy checks them and records the payment) ----
+
+  static Future<List<PaymentProofItem>> getPaymentProofs() async {
+    final List list = await _send('GET', '/me/payment-proofs');
+    return list.map((p) => PaymentProofItem.fromJson(p)).toList();
+  }
+
+  static Future<String> sendPaymentProof({
+    required double amount,
+    required DateTime paidOn,
+    required XFile photo,
+    int? billId,
+    String? referenceNumber,
+    String? note,
+  }) async {
+    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/me/payment-proofs'))
+      ..fields['amount'] = amount.toString()
+      ..fields['paid_on'] = _isoDate(paidOn);
+    if (billId != null) request.fields['bill_id'] = '$billId';
+    if (referenceNumber != null && referenceNumber.isNotEmpty) request.fields['reference_number'] = referenceNumber;
+    if (note != null && note.isNotEmpty) request.fields['note'] = note;
+    if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
+    request.files.add(http.MultipartFile.fromBytes('photo', await photo.readAsBytes(), filename: photo.name));
+    http.Response res;
+    try {
+      res = await http.Response.fromStream(await request.send().timeout(const Duration(seconds: 60)));
+    } catch (_) {
+      throw ApiException('Could not upload. Check your internet connection and try again.');
+    }
+    final data = await _handle(res, authenticated: true);
+    return (data['message'] as String?) ?? 'Screenshot sent to the dairy.';
+  }
+
   // ---- Bell notifications (customer: own; admin: the dairy's) ----
 
   static Future<NoticeList> getNotifications() async => NoticeList.fromJson(await _send('GET', '/notifications'));

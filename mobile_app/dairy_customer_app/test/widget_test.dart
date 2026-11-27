@@ -6,6 +6,7 @@ import 'package:dairy_customer_app/models/dairy_models.dart';
 import 'package:dairy_customer_app/screens/admin/admin_widgets.dart';
 import 'package:dairy_customer_app/screens/claims_screen.dart';
 import 'package:dairy_customer_app/screens/notifications_screen.dart';
+import 'package:dairy_customer_app/screens/payment_proof_screen.dart';
 import 'package:dairy_customer_app/services/api_service.dart';
 import 'package:dairy_customer_app/utils/format.dart';
 import 'package:dairy_customer_app/widgets/floating_nav_bar.dart';
@@ -267,26 +268,26 @@ void main() {
       ],
     });
     expect(day.hasOrder, isTrue);
-    expect(day.what, '10 L Cow Milk, 1.5 kg Paneer');
-    expect(day.deliveredWhat, '10 L Cow Milk, 1 kg Paneer');
+    expect(day.what, '10 Liter Cow Milk, 1.5 kg Paneer');
+    expect(day.deliveredWhat, '10 Liter Cow Milk, 1 kg Paneer');
     expect(day.deliveredShort, isTrue);
     final one = DayPlan.fromJson({
       'date': '2026-10-21', 'day_name': 'Wednesday', 'total_qty': 20, 'total_amount': 1140, 'status': 'confirmed',
       'editable': false, 'orders_closed': false, 'order_deadline': '2026-10-20T21:00',
       'items': [{'product_id': 1, 'product_name': 'Cow Milk', 'unit': 'L', 'quantity': 20, 'rate': 57}],
     });
-    expect(one.what, '20 L');
+    expect(one.what, '20 Liter');
     final bill = BillItem.fromJson({
       'id': 1, 'invoice_number': 'B', 'period_label': 'OCT', 'total_qty': 14, 'amount': 1512, 'balance_due': 1512,
       'payment_status': 'pending',
       'products': [{'product': 'Cow Milk', 'unit': 'L', 'qty': 10}, {'product': 'Paneer', 'unit': 'kg', 'qty': 1.5}],
       'adjustments': [{'product': 'Paneer', 'unit': 'kg', 'claim_qty': 0.5, 'amount': 200, 'mode': 'deducted'}],
     });
-    expect(bill.what, '10 L Cow Milk, 1.5 kg Paneer');
+    expect(bill.what, '10 Liter Cow Milk, 1.5 kg Paneer');
     expect(bill.adjustments.first.text, '0.5 kg Paneer');
     final old = BillItem.fromJson({'id': 2, 'invoice_number': 'B2', 'period_label': 'SEP', 'total_qty': 816, 'amount': 46512,
       'balance_due': 0, 'payment_status': 'paid', 'products': [{'product': 'Cow Milk', 'unit': 'L', 'qty': 816}]});
-    expect(old.what, '816 L');
+    expect(old.what, '816 Liter');
     // An order of paneer only has no litres but is delivered, not "not delivered"
     final o = AdminOrder.fromJson({'id': 1, 'customer_id': 2, 'status': 'delivered', 'total_litres': 0, 'delivered_litres': 0,
       'total_amount': 800, 'billed_amount': 800, 'what': '2 kg Paneer', 'delivered_what': '2 kg Paneer', 'is_short': false});
@@ -328,5 +329,32 @@ void main() {
     expect(d.orderDeadline, DateTime(2026, 10, 24, 1));
     final prof = CustomerProfile.fromJson({'id': 1, 'order_cutoff_time': '01:00', 'order_cutoff_text': '1:00 AM on the delivery day'});
     expect(prof.orderCutoffText, '1:00 AM on the delivery day');
+  });
+
+  test('Payment screenshot is read', () {
+    final p = PaymentProofItem.fromJson({
+      'id': 3, 'bill_id': 7, 'bill_number': 'BILL-1', 'bill_period': 'SEP 2026', 'amount': 500,
+      'paid_on': '2026-11-27', 'reference_number': 'UTR1', 'status': 'rejected', 'admin_note': 'Not received',
+      'photo_ids': [14],
+    });
+    expect(p.amount, 500.0);
+    expect(p.isRejected, isTrue);
+    expect(p.photoIds, [14]);
+    expect(p.paidOn, DateTime(2026, 11, 27));
+  });
+
+  testWidgets('Send payment screenshot form asks for the screenshot first', (tester) async {
+    final bill = BillItem.fromJson({
+      'id': 7, 'invoice_number': 'BILL-1', 'period_label': 'SEP 2026', 'total_qty': 10, 'amount': 600,
+      'balance_due': 600, 'payment_status': 'pending',
+    });
+    await tester.pumpWidget(MaterialApp(home: SendPaymentProofScreen(bill: bill)));
+    expect(find.text('Send Payment Screenshot'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Amount paid (₹)'), findsOneWidget);
+    expect(find.text('600'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Send to Dairy'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('Send to Dairy'));
+    await tester.pump();
+    expect(find.text('Add the payment screenshot'), findsOneWidget);
   });
 }

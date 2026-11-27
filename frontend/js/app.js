@@ -1855,7 +1855,7 @@ window.fillHostinger = function() {
 };
 
 const EMAIL_KIND_LABEL = {
-  bill_created: 'Bill', bill_cancelled: 'Bill cancelled', payment: 'Payment', claim_approved: 'Claim', claim_rejected: 'Claim',
+  bill_created: 'Bill', bill_cancelled: 'Bill cancelled', payment: 'Payment', payment_proof: 'Payment', payment_proof_rejected: 'Payment', claim_approved: 'Claim', claim_rejected: 'Claim',
   claim_reopened: 'Claim', order_confirmed: 'Order', order_placed: 'Order', order_changed: 'Order', order_cancelled: 'Order', dispatch_held: 'On hold',
   delivery_delayed: 'Delay', not_delivered: 'Not delivered', delivered_short: 'Short', delivered: 'Delivered', dispatched: 'Dispatched'
 };
@@ -2510,6 +2510,7 @@ function renderProfitabilityChart(customers) {
 // 11. Billing (monthly / 15 days / daily / custom bills with PDF)
 let billType = 'monthly';
 let billsCache = [];
+let proofsCache = []; // pending payment screenshots from the customer app
 
 function isoLocal(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -2727,8 +2728,67 @@ function billListFilters() {
   return params;
 }
 
+// Payment screenshots the customers sent from the app, waiting for the dairy to record or reject
+async function loadPaymentProofs() {
+  try {
+    proofsCache = await DairyAPI.getPaymentProofs({ status: 'pending' });
+  } catch (err) {
+    proofsCache = [];
+  }
+  const panel = document.getElementById('proofs-panel');
+  if (!panel) return;
+  panel.classList.toggle('d-none', !proofsCache.length);
+  document.getElementById('proofs-count').innerText = proofsCache.length || '';
+  document.getElementById('proofs-list').innerHTML = proofsCache.map(p => `
+    <div class="col-md-6 col-xl-4">
+      <div class="border rounded p-2 d-flex gap-2 h-100">
+        ${proofThumb(p)}
+        <div class="flex-grow-1 small">
+          <div class="fw-bold">${esc(p.customer_name)} <span class="text-muted fw-normal">${esc(p.customer_code)}</span></div>
+          <div class="fs-6 fw-bold text-success">${billMoney(p.amount)}</div>
+          <div>Paid on ${billDayLabel(p.paid_on)}</div>
+          ${p.reference_number ? `<div>Ref: <span class="font-monospace">${esc(p.reference_number)}</span></div>` : ''}
+          <div class="text-muted">${p.bill_number ? `For ${esc(p.bill_number)} (${esc(p.bill_period || '')})` : 'No bill chosen'}</div>
+          ${p.note ? `<div class="fst-italic">"${esc(p.note)}"</div>` : ''}
+          <div class="mt-2 d-flex gap-1 flex-wrap">
+            ${p.target_bill
+              ? `<button class="btn btn-sm btn-success" onclick="openProofPayment(${p.id})"><i class="bi bi-cash-coin"></i> Record payment</button>`
+              : '<span class="text-danger">No unpaid bill to record it in</span>'}
+            <button class="btn btn-sm btn-outline-danger" onclick="rejectPaymentProof(${p.id})">Reject</button>
+          </div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function proofThumb(p, size = 90) {
+  return (p.photo_ids || []).slice(0, 1).map(id => `
+    <a href="${DairyAPI.fileUrl(id)}" target="_blank" rel="noopener" title="Open full size">
+      <img src="${DairyAPI.fileUrl(id)}" alt="Payment screenshot" class="rounded border" style="width: ${size}px; height: ${Math.round(size * 1.4)}px; object-fit: cover;">
+    </a>`).join('');
+}
+
+function pendingProofsFor(customerId) {
+  return proofsCache.filter(p => p.customer_id === customerId);
+}
+
+window.rejectPaymentProof = async function(proofId) {
+  const p = proofsCache.find(x => x.id === proofId);
+  if (!p) return;
+  const note = prompt(`Reject ${p.customer_name}'s screenshot of ${billMoney(p.amount)}?\nWrite the reason (the customer will see it):`, 'Payment not received in our account');
+  if (note === null) return;
+  if (!note.trim()) { alert('Please write a reason.'); return; }
+  try {
+    await DairyAPI.rejectPaymentProof(proofId, note.trim());
+    await loadBills();
+  } catch (err) {
+    alert('Could not reject: ' + err.message);
+  }
+};
+
 async function loadBills() {
   const tbody = document.getElementById('bills-tbody');
+  await loadPaymentProofs();
   try {
     billsCache = await DairyAPI.getBills(billListFilters());
   } catch (err) {
@@ -2743,7 +2803,8 @@ async function loadBills() {
   tbody.innerHTML = billsCache.map(b => `
     <tr>
       <td class="font-monospace small fw-bold text-nowrap">${esc(b.invoice_number)}</td>
-      <td class="fw-bold">${esc(b.customer_name)}</td>
+      <td class="fw-bold">${esc(b.customer_name)}${b.balance_due > 0 && pendingProofsFor(b.customer_id).length
+        ? `<br><span class="badge bg-info text-dark" title="Payment screenshot sent from the app"><i class="bi bi-image"></i> Screenshot sent</span>` : ''}</td>
       <td>${esc(b.period_label)}<br><small class="text-muted">${typeLabel[b.bill_type] || ''}</small></td>
       <td class="text-end">${billQtyCell(b)}</td>
       <td class="text-end fw-bold">${billMoney(b.amount)}</td>
@@ -2779,16 +2840,56 @@ window.deleteBill = async function(billId) {
   }
 };
 
-window.openBillPayment = function(billId) {
-  const bill = billsCache.find(b => b.id === billId);
+window.openBillPayment = function(billId, bill = null, proofId = null) {
+  bill = bill || billsCache.find(b => b.id === billId);
   if (!bill) return;
   document.getElementById('pay-bill-id').value = bill.id;
   document.getElementById('pay-bill-info').innerText =
     `${bill.invoice_number} • ${bill.customer_name} • Balance ${billMoney(bill.balance_due)}`;
   document.getElementById('pay-amount').value = bill.balance_due;
   document.getElementById('pay-date').value = isoLocal(new Date());
+  document.getElementById('pay-method').value = 'upi';
   document.getElementById('pay-reference').value = '';
+  document.getElementById('pay-proof-id').value = '';
+  // The customer's payment screenshots, so the entry can be made from them
+  const proofs = pendingProofsFor(bill.customer_id);
+  const box = document.getElementById('pay-proofs');
+  box.classList.toggle('d-none', !proofs.length);
+  box.innerHTML = proofs.length ? '<div class="small fw-semibold mb-2">Payment screenshots sent by the customer</div>' + proofs.map(p => `
+    <div class="d-flex gap-2 align-items-start border rounded p-2 mb-2 proof-row" data-proof="${p.id}">
+      ${proofThumb(p, 70)}
+      <div class="small flex-grow-1">
+        <div class="fw-bold">${billMoney(p.amount)} <span class="fw-normal">paid on ${billDayLabel(p.paid_on)}</span></div>
+        ${p.reference_number ? `<div>Ref: <span class="font-monospace">${esc(p.reference_number)}</span></div>` : ''}
+        ${p.note ? `<div class="fst-italic">"${esc(p.note)}"</div>` : ''}
+        <button type="button" class="btn btn-sm btn-outline-success mt-1" onclick="useProofForPayment(${p.id})">Use this screenshot</button>
+      </div>
+    </div>`).join('') : '';
   new bootstrap.Modal(document.getElementById('modalBillPayment')).show();
+  if (proofId) useProofForPayment(proofId);
+};
+
+// Fill the payment form from a screenshot; saving the payment marks the screenshot as recorded
+window.useProofForPayment = function(proofId) {
+  const p = proofsCache.find(x => x.id === proofId);
+  if (!p) return;
+  document.getElementById('pay-proof-id').value = p.id;
+  document.getElementById('pay-amount').value = p.amount;
+  document.getElementById('pay-date').value = p.paid_on;
+  document.getElementById('pay-method').value = 'upi';
+  document.getElementById('pay-reference').value = p.reference_number || '';
+  document.querySelectorAll('#pay-proofs .proof-row').forEach(el => {
+    const on = el.dataset.proof === String(p.id);
+    el.classList.toggle('border-success', on);
+    el.classList.toggle('border-2', on);
+  });
+};
+
+window.openProofPayment = function(proofId) {
+  const p = proofsCache.find(x => x.id === proofId);
+  if (!p || !p.target_bill) return;
+  const bill = billsCache.find(b => b.id === p.target_bill.id) || { ...p.target_bill, customer_id: p.customer_id };
+  openBillPayment(bill.id, bill, proofId);
 };
 
 const BUSINESS_FIELDS = ['business_name', 'contact_numbers', 'contact_email', 'bank_account_name', 'bank_name', 'bank_account_number',
@@ -2845,7 +2946,8 @@ The extra ${billMoney(amount - bill.balance_due)} will go to the customer's othe
         amount: parseFloat(document.getElementById('pay-amount').value),
         payment_date: document.getElementById('pay-date').value || null,
         payment_method: document.getElementById('pay-method').value,
-        reference_number: document.getElementById('pay-reference').value.trim() || null
+        reference_number: document.getElementById('pay-reference').value.trim() || null,
+        proof_id: parseInt(document.getElementById('pay-proof-id').value) || null
       });
       bootstrap.Modal.getInstance(document.getElementById('modalBillPayment')).hide();
       alert(`Payment ${res.payment_number} saved. Bill balance: ${billMoney(res.bill.balance_due)}`);

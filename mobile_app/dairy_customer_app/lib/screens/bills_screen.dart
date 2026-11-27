@@ -9,6 +9,7 @@ import '../utils/format.dart';
 import '../widgets/ui.dart';
 import 'error_view.dart';
 import 'ledger_screen.dart';
+import 'payment_proof_screen.dart';
 import '../widgets/floating_nav_bar.dart';
 
 /// Download a milk statement for any period in the dairy's bill format, plus bills issued by the dairy.
@@ -29,6 +30,7 @@ class _BillsScreenState extends State<BillsScreen> {
   String? _billsError;
   double? _outstanding;
   double _unbilled = 0;
+  List<PaymentProofItem> _proofs = [];
 
   @override
   void initState() {
@@ -39,9 +41,15 @@ class _BillsScreenState extends State<BillsScreen> {
   Future<void> _loadBills() async {
     try {
       // Bills and the account balance together, so "total to pay" matches the statement
-      final results = await Future.wait([ApiService.getBills(), ApiService.getLedger()]);
+      final results = await Future.wait([
+        ApiService.getBills(),
+        ApiService.getLedger(),
+        // Older servers have no screenshots: show the bills anyway
+        ApiService.getPaymentProofs().catchError((_) => <PaymentProofItem>[]),
+      ]);
       if (!mounted) return;
       setState(() {
+        _proofs = results[2] as List<PaymentProofItem>;
         _bills = results[0] as List<BillItem>;
         final ledger = results[1] as LedgerStatement;
         _outstanding = ledger.currentOutstanding;
@@ -58,6 +66,16 @@ class _BillsScreenState extends State<BillsScreen> {
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open the PDF')));
     }
+  }
+
+  Future<void> _sendProof(BillItem b) async {
+    final message = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => SendPaymentProofScreen(bill: b)),
+    );
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    _loadBills();
   }
 
   Map<String, String> _params() {
@@ -169,6 +187,12 @@ class _BillsScreenState extends State<BillsScreen> {
               )
             else
               for (final b in _bills!) ...[_billCard(b), const SizedBox(height: 10)],
+            if (_proofs.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text('Payment screenshots sent', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              const SizedBox(height: 10),
+              for (final p in _proofs.take(10)) ...[PaymentProofTile(p), const SizedBox(height: 8)],
+            ],
             const SizedBox(height: 10),
             _statementCard(canDownload),
           ],
@@ -244,6 +268,7 @@ class _BillsScreenState extends State<BillsScreen> {
       if (b.paidAmount > 0) 'Paid ${rupees(b.paidAmount)}',
       if (b.excessPaid > 0) '${rupees(b.excessPaid)} extra paid, kept as advance',
     ];
+    final waiting = _proofs.where((p) => p.isPending && p.billId == b.id).fold<double>(0, (s, p) => s + p.amount);
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -307,6 +332,23 @@ class _BillsScreenState extends State<BillsScreen> {
                   padding: const EdgeInsets.only(bottom: 2),
                   child: Text(n, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
                 ),
+            ],
+            if (!b.isPaid) ...[
+              const SizedBox(height: 10),
+              if (waiting > 0)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text('Screenshot of ${rupees(waiting)} sent, waiting for the dairy to check',
+                      style: const TextStyle(fontSize: 12.5, color: AppTheme.warmAmber, fontWeight: FontWeight.w600)),
+                ),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _sendProof(b),
+                  icon: const Icon(Icons.upload_file_rounded, size: 18),
+                  label: const Text('Paid? Send payment screenshot'),
+                ),
+              ),
             ],
           ],
         ),

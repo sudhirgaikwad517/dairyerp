@@ -356,6 +356,25 @@ class Payment(Base):
     reference_number = Column(String(100), nullable=True)
     remarks = Column(Text, nullable=True)
 
+# 15b. Payment screenshot sent by a customer from the app; the dairy checks it and records the payment
+class PaymentProof(Base):
+    __tablename__ = "payment_proofs"
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id"), nullable=True)  # the bill the customer paid
+    amount = Column(Float, nullable=False)
+    paid_on = Column(Date, nullable=False)
+    reference_number = Column(String(100), nullable=True)  # UPI ref / UTR, if the customer typed it
+    note = Column(Text, nullable=True)
+    status = Column(String(20), default="pending", index=True)  # pending | recorded | rejected
+    payment_id = Column(Integer, ForeignKey("payments.id"), nullable=True)  # set when recorded
+    admin_note = Column(Text, nullable=True)  # reason when rejected
+    created_at = Column(DateTime, default=datetime.utcnow)
+    reviewed_at = Column(DateTime, nullable=True)
+
+    customer = relationship("Customer")
+    invoice = relationship("Invoice")
+
 # 16. Customer Ledger
 class CustomerLedger(Base):
     __tablename__ = "customer_ledger"

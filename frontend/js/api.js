@@ -464,6 +464,15 @@ const DairyAPI = {
     return postJSON(`/billing/bills/${billId}/payment`, data);
   },
 
+  // Payment screenshots sent from the customer app
+  getPaymentProofs(params = { status: 'pending' }) {
+    return apiRequest(`/billing/payment-proofs${toQuery(params)}`);
+  },
+
+  rejectPaymentProof(proofId, note) {
+    return postJSON(`/billing/payment-proofs/${proofId}/reject`, { note });
+  },
+
   billPdfUrl(billId) {
     return Auth.url(`${API_BASE}/billing/bills/${billId}/pdf`);
   },

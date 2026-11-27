@@ -841,6 +841,13 @@
           </div>
         </div>
 
+        <!-- Payment screenshots sent by customers from the app, waiting to be recorded -->
+        <div class="glass-panel p-3 mb-4 d-none" id="proofs-panel">
+          <h5 class="fw-bold mb-1"><i class="bi bi-image me-1"></i> Payment screenshots from customers <span class="badge bg-danger" id="proofs-count"></span></h5>
+          <p class="text-muted small mb-3">Check each payment in your bank / UPI app first. Record payment adds it to the bill; Reject tells the customer why.</p>
+          <div class="row g-3" id="proofs-list"></div>
+        </div>
+
         <!-- Bills list -->
         <div class="glass-panel overflow-hidden">
           <div class="p-3 border-bottom border-glass d-flex justify-content-between align-items-end flex-wrap gap-2">
@@ -1883,6 +1890,8 @@
       <form id="form-bill-payment">
         <div class="modal-body p-4">
           <input type="hidden" id="pay-bill-id">
+          <input type="hidden" id="pay-proof-id">
+          <div id="pay-proofs" class="mb-3 d-none"></div>
           <div class="row g-2">
             <div class="col-6">
               <label class="form-label text-muted small">Amount (₹) *</label>

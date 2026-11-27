@@ -34,7 +34,7 @@ SMTP_TIMEOUT = 25
 # Which setting allows which notice kind
 CATEGORY = {
     "bill_created": "send_bills", "bill_cancelled": "send_bills",
-    "payment": "send_payments",
+    "payment": "send_payments", "payment_proof_rejected": "send_payments",
     "claim_approved": "send_claims", "claim_rejected": "send_claims", "claim_reopened": "send_claims",
     "order_confirmed": "send_orders", "order_placed": "send_orders", "order_changed": "send_orders",
     "order_cancelled": "send_orders",

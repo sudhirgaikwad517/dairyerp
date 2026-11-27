@@ -74,6 +74,7 @@ Order milk for the next morning, change or cancel it before the cut-off time, an
 • Change or cancel an order till the cut-off time shown in the app
 • See today's delivery: what was delivered and when
 • Report a problem (spoiled, short or missed milk) with photos; approved amounts are reduced from your bill
+• Paid by UPI? Send the payment screenshot for a bill; the dairy checks it and records the payment
 • See your bills, download them as PDF and check your account statement
 • See your dues: unpaid bills plus milk delivered but not billed yet
 • Notifications for orders, deliveries, bills and payments
@@ -100,7 +101,7 @@ The app is for registered customers of Akash Dairy Farm. Your login is created b
   - Data types (all "Collected", not shared, purpose **App functionality** and **Account management**, required unless noted):
     - Personal info → Name, Phone number, Address, Email address (optional)
     - Financial info → Purchase history (orders, bills, payments)
-    - Photos and videos → Photos (optional; only photos the user picks for a problem report)
+    - Photos and videos → Photos (optional; only photos the user picks for a problem report or a payment screenshot)
     - App info and performance → none. Location, contacts, device IDs, advertising ID → none.
 
 ## 6. Release steps
