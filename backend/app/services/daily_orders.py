@@ -37,7 +37,7 @@ def cutoff_time(db: Session) -> time:
 def cutoff_same_day(cutoff: time) -> bool:
     """
     A cut-off before noon (e.g. 01:00) is after midnight, on the delivery day itself: orders for the
-    24th are open till 1 AM on the 24th. From noon on (e.g. 21:00) it is the evening before.
+    24th are open till 1 AM on the 24th. From noon on (e.g. 13:00, 21:00) it is the day before.
     """
     return cutoff < time(12, 0)
 
@@ -49,9 +49,9 @@ def order_deadline(db: Session, day: date, cutoff: Optional[time] = None) -> dat
 
 
 def cutoff_text(cutoff: time) -> str:
-    """'1:00 AM on the delivery day' / '9:00 PM the evening before', for the app and the terms."""
+    """'1:00 AM on the delivery day' / '1:00 PM the day before', for the app and the terms."""
     clock = cutoff.strftime("%I:%M %p").lstrip("0")
-    return f"{clock} on the delivery day" if cutoff_same_day(cutoff) else f"{clock} the evening before"
+    return f"{clock} on the delivery day" if cutoff_same_day(cutoff) else f"{clock} the day before"
 
 
 def _db_weekday(day: date) -> int:

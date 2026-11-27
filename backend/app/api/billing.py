@@ -46,7 +46,7 @@ class BusinessProfileSchema(BaseModel):
     bank_branch: Optional[str] = None
     upi_number: Optional[str] = None
     # Customers' last time (HH:MM) to place / change / cancel: before noon = on the delivery day (01:00),
-    # from noon = the evening before (21:00). See daily_orders.order_deadline.
+    # from noon = the day before (13:00, 21:00). See daily_orders.order_deadline.
     order_cutoff_time: Optional[str] = "21:00"
     dispatch_time: Optional[str] = "04:00"  # each day's orders go to the delivery boys at this time (HH:MM)
     auto_bill_day: Optional[int] = None  # day of the month (1-28) when last month's bills are made by themselves
