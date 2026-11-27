@@ -214,6 +214,7 @@ class _AdminDeliveryScreenState extends State<AdminDeliveryScreen> {
               ),
               const SizedBox(height: 10),
               row('Ordered', o.what),
+              if (o.split.isNotEmpty) row('Places / packets', o.split),
               row('Delivered', o.isDelivered ? o.deliveredWhat! : 'Not yet'),
               if (o.isShort) row('Less than ordered', o.shortWhat ?? ''),
               if (o.shortageReason != null) row('Reason', o.shortageReason!.replaceAll('_', ' ')),

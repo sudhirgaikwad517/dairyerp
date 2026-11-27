@@ -372,6 +372,17 @@ const DairyAPI = {
     return apiRequest('/transport/trips');
   },
 
+  // Delivery places of a customer (one brand, several shops)
+  getCustomerPoints(customerId) {
+    return apiRequest(`/customers/${customerId}/points`);
+  },
+
+  saveCustomerPoint(customerId, pointId, data) {
+    return pointId
+      ? apiRequest(`/customers/points/${pointId}`, { method: 'PUT', body: JSON.stringify(data) })
+      : postJSON(`/customers/${customerId}/points`, data);
+  },
+
   getRoutes(includeInactive = false) {
     return apiRequest(`/transport/routes${includeInactive ? '?include_inactive=true' : ''}`);
   },

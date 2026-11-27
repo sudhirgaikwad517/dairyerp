@@ -58,7 +58,7 @@ def day_delivery(db: Session, customer_id: int, day: date, product_id: Optional[
     if product_id is None and products:
         product_id = next(iter(products))
     p = products.get(product_id, {"ordered": 0.0, "delivered": 0.0, "rate": 0.0, "unit": "", "product_name": ""})
-    deliveries = [d for d in (db.query(Delivery).filter(Delivery.order_id == o.id).first() for o in orders) if d]
+    deliveries = [d for o in orders for d in db.query(Delivery).filter(Delivery.order_id == o.id).order_by(Delivery.id).all()]
     return {"orders": orders, "deliveries": deliveries, "product_id": product_id, "products": products,
             "ordered_qty": p["ordered"], "delivered_qty": p["delivered"], "rate": p["rate"],
             "unit": p["unit"], "product_name": p["product_name"]}

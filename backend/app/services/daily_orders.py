@@ -12,10 +12,12 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from backend.app.models.entities import (
-    BusinessProfile, Customer, Delivery, DeliveryRoute, DeliveryTrip, Order, OrderItem, Product, Vehicle
+    BusinessProfile, Customer, Delivery, DeliveryPoint, DeliveryRoute, DeliveryTrip, Order, OrderItem, OrderPart,
+    Product, Vehicle
 )
 from backend.app.services import notifications
 from backend.app.services.order_lines import litres_per_unit, order_what, whole_unit
+from backend.app.services.order_parts import active_points, clean_parts, parts_view, save_parts
 from backend.app.services.order_pricing import fill_order_items
 
 EDITABLE_STATUSES = ("created", "confirmed")
@@ -94,10 +96,15 @@ def customer_days(db: Session, customer: Customer, start: date, days: int) -> Li
         items = _order_items(db, order) if order_active else []
         delivery = None
         if order_active:
-            d = db.query(Delivery).filter(Delivery.order_id == order.id).first()
-            if d:
-                delivery = {"status": d.status, "delivered_litres": d.total_delivered_litres,
-                            "shortage_litres": d.total_shortage_litres}
+            ds = db.query(Delivery).filter(Delivery.order_id == order.id).all()
+            if ds:
+                # One delivery per place: done when every place got its milk
+                done = all(d.status in ("delivered", "partially_delivered") for d in ds)
+                status = ("partially_delivered" if any(d.status == "partially_delivered" for d in ds) else "delivered") \
+                    if done else next((d.status for d in ds if d.status not in ("delivered", "partially_delivered")), ds[0].status)
+                delivery = {"status": status, "delivered_litres": round(sum(d.total_delivered_litres or 0 for d in ds), 3),
+                            "shortage_litres": round(sum(d.total_shortage_litres or 0 for d in ds), 3),
+                            "places": len(ds)}
         if order_active:
             status = order.status
         elif order and order.status == "cancelled":
@@ -108,6 +115,8 @@ def customer_days(db: Session, customer: Customer, start: date, days: int) -> Li
             "date": day.isoformat(),
             "day_name": DAY_NAMES[_db_weekday(day)],
             "items": items,
+            # How the order is split per delivery place and packet size (empty: not split)
+            "parts": parts_view(db, order) if order_active else [],
             "total_qty": round(sum(i["quantity"] for i in items), 2),
             "total_amount": round(sum(i["amount"] for i in items), 2),
             "total_litres": round(sum(i["litres"] for i in items), 3),
@@ -124,11 +133,14 @@ def customer_days(db: Session, customer: Customer, start: date, days: int) -> Li
 
 
 def set_day_quantity(db: Session, customer: Customer, day: date, items: List[Tuple[int, float]],
-                     placed_by: str, is_admin: bool = False) -> Order:
+                     placed_by: str, is_admin: bool = False, parts: Optional[List[Dict]] = None) -> Order:
     """
     Create or change the customer's order for one day. All quantities 0 cancels the order.
     Customers: place, change or cancel until the cut-off time (order_deadline); then it is locked.
     Admin: any time before dispatch.
+    `parts` (optional) splits the order per delivery place and packet size:
+    [{product_id, quantity, point_id, pack_litres}]; the items are then the totals of the parts.
+    A customer with delivery places must order with parts (which place gets what).
     """
     now = datetime.now()
     today = now.date()
@@ -153,6 +165,15 @@ def set_day_quantity(db: Session, customer: Customer, day: date, items: List[Tup
     products = {p.id: p for p in db.query(Product).all()}
     # Products already on this day's order may stay on it even if they were switched off since
     already = {i.product_id for i in db.query(OrderItem).filter(OrderItem.order_id == order.id).all()} if order else set()
+    clean = None
+    if parts is not None:
+        used_points = {x.point_id for x in db.query(OrderPart).filter(OrderPart.order_id == order.id).all()
+                       if x.point_id} if order and is_admin else set()
+        items, clean = clean_parts(db, customer, parts, products, used_points)
+    elif any(q and q > 0 for _, q in items) and active_points(db, customer.id):
+        raise HTTPException(status_code=400, detail=(
+            "This customer has delivery places. Choose which place gets each product "
+            "(please update the app if you do not see the places)."))
     seen = set()
     for pid, qty in items:
         p = products.get(pid)
@@ -192,7 +213,9 @@ def set_day_quantity(db: Session, customer: Customer, day: date, items: List[Tup
         order.status = "confirmed"
         order.notes = f"Set by {placed_by} on {stamp}"
         fill_order_items(db, order, customer, wanted)
+        save_parts(db, order, clean or [])
     else:
+        save_parts(db, order, [])
         order.status = "cancelled"
         order.notes = f"Cancelled by {placed_by} on {stamp}"
         order.subtotal = order.tax_amount = order.transport_charge = order.total_amount = order.total_litres = 0.0
@@ -226,18 +249,7 @@ def dispatch_day(db: Session, day: date) -> Dict:
     created_trips, added, skipped = [], [], []
     trips: Dict[int, DeliveryTrip] = {}
 
-    for order in sorted(orders, key=lambda o: (o.customer.assigned_route_id or 0, o.customer.route_stop_sequence or 0)):
-        customer = order.customer
-        if db.query(Delivery).filter(Delivery.order_id == order.id).first():
-            continue
-        route = routes.get(customer.assigned_route_id)
-        if not route:
-            skipped.append({"customer": customer.business_name, "reason": "No route assigned"})
-            continue
-        if not route.default_driver_id or not route.default_vehicle_id:
-            skipped.append({"customer": customer.business_name, "reason": f"{route.route_name} has no default driver/vehicle"})
-            continue
-
+    def get_trip(route: DeliveryRoute) -> DeliveryTrip:
         trip = trips.get(route.id)
         if not trip:
             trip = db.query(DeliveryTrip).filter(
@@ -258,18 +270,60 @@ def dispatch_day(db: Session, day: date) -> Dict:
             db.flush()
             created_trips.append(trip.trip_number)
         trips[route.id] = trip
+        return trip
 
-        seq = db.query(Delivery).filter(Delivery.trip_id == trip.id).count() + 1
-        db.add(Delivery(
-            trip_id=trip.id, order_id=order.id, customer_id=customer.id, delivery_sequence=seq,
-            status="pending", total_ordered_litres=order.total_litres, total_delivered_litres=0.0,
-        ))
-        trip.total_milk_litres_loaded = (trip.total_milk_litres_loaded or 0.0) + order.total_litres
+    def stop_route(customer: Customer, point: Optional[DeliveryPoint]):
+        """Route of a stop, or the reason it cannot go out."""
+        route = routes.get(point.route_id if point and point.route_id else customer.assigned_route_id)
+        where = f" ({point.name})" if point else ""
+        if not route:
+            return None, f"No route assigned{where}"
+        if not route.default_driver_id or not route.default_vehicle_id:
+            return None, f"{route.route_name} has no default driver/vehicle{where}"
+        return route, None
+
+    for order in sorted(orders, key=lambda o: (o.customer.assigned_route_id or 0, o.customer.route_stop_sequence or 0)):
+        customer = order.customer
+        if db.query(Delivery).filter(Delivery.order_id == order.id).first():
+            continue
+        # One stop per delivery place on the order (none: one stop at the customer's address)
+        parts = db.query(OrderPart).filter(OrderPart.order_id == order.id).all()
+        point_ids = sorted({x.point_id for x in parts if x.point_id})
+        points = {p.id: p for p in db.query(DeliveryPoint).filter(DeliveryPoint.id.in_(point_ids)).all()} if point_ids else {}
+        stops = [(points.get(pid), pid) for pid in point_ids] or [(None, None)]
+        plan, problem = [], None
+        for point, pid in stops:
+            route, problem = stop_route(customer, point)
+            if problem:
+                break
+            plan.append((point, route))
+        if problem:  # the whole order waits, so no place is sent half an order
+            skipped.append({"customer": customer.business_name, "reason": problem})
+            continue
+
+        products = {p.id: p for p in db.query(Product).all()}
+        for point, route in plan:
+            trip = get_trip(route)
+            if point:
+                litres = round(sum((x.quantity or 0) * (x.pack_litres or litres_per_unit(products.get(x.product_id)))
+                                   for x in parts if x.point_id == point.id), 3)
+            else:
+                litres = order.total_litres
+            seq = db.query(Delivery).filter(Delivery.trip_id == trip.id).count() + 1
+            db.add(Delivery(
+                trip_id=trip.id, order_id=order.id, customer_id=customer.id, delivery_sequence=seq,
+                status="pending", total_ordered_litres=litres, total_delivered_litres=0.0,
+                point_id=point.id if point else None,
+            ))
+            trip.total_milk_litres_loaded = (trip.total_milk_litres_loaded or 0.0) + litres
+            db.flush()
         order.status = "out_for_delivery"
         what = order_what(db, order)
         notifications.order_dispatched(db, customer, day, what)
         added.append({"customer": customer.business_name, "litres": order.total_litres, "what": what,
-                      "amount": order.total_amount, "trip": trip.trip_number})
+                      "amount": order.total_amount,
+                      "trip": ", ".join(sorted({trips[r.id].trip_number for _, r in plan})),
+                      "places": [p.name for p, _ in plan if p]})
 
     db.commit()
     return {"date": day.isoformat(), "trips_created": created_trips, "orders_dispatched": added, "skipped": skipped}

@@ -5,6 +5,7 @@ import 'package:dairy_customer_app/models/admin_models.dart';
 import 'package:dairy_customer_app/models/dairy_models.dart';
 import 'package:dairy_customer_app/screens/admin/admin_widgets.dart';
 import 'package:dairy_customer_app/screens/claims_screen.dart';
+import 'package:dairy_customer_app/screens/daily_orders_screen.dart';
 import 'package:dairy_customer_app/screens/notifications_screen.dart';
 import 'package:dairy_customer_app/screens/payment_proof_screen.dart';
 import 'package:dairy_customer_app/services/api_service.dart';
@@ -356,5 +357,54 @@ void main() {
     await tester.tap(find.text('Send to Dairy'));
     await tester.pump();
     expect(find.text('Add the payment screenshot'), findsOneWidget);
+  });
+
+  test('Packets, delivery places and the order split are read', () {
+    final p = ProductItem.fromJson({
+      'id': 1, 'product_name': 'Cow Milk', 'unit': 'L', 'custom_price': 56.5, 'standard_b2b_price': 56.5,
+      'order_packs': [{'litres': 0.5, 'label': '500 ML'}, {'litres': 1, 'label': '1 L'}],
+    });
+    expect(p.packs.map((x) => x.label), ['500 ML', '1 L']);
+    final d = DayPlan.fromJson({
+      'date': '2026-11-29', 'day_name': 'Sunday', 'total_qty': 16, 'total_amount': 904, 'status': 'confirmed',
+      'editable': true, 'orders_closed': false, 'order_deadline': '2026-11-28T13:00',
+      'items': [{'product_id': 1, 'product_name': 'Cow Milk', 'unit': 'L', 'quantity': 16, 'rate': 56.5}],
+      'parts': [
+        {'product_id': 1, 'product_name': 'Cow Milk', 'unit': 'L', 'point_id': 1, 'point_name': 'Kandivali', 'pack_litres': 0.5, 'quantity': 20, 'text': '20 x 500 ML'},
+        {'product_id': 1, 'product_name': 'Cow Milk', 'unit': 'L', 'point_id': 2, 'point_name': 'Mira Road', 'pack_litres': 1, 'quantity': 6, 'text': '6 x 1 L'},
+      ],
+    });
+    expect(d.parts.length, 2);
+    expect(partsText(d.parts), 'Kandivali: 20 x 500 ML Cow Milk\nMira Road: 6 x 1 L Cow Milk');
+  });
+
+  testWidgets('Order form shows each place with packet boxes and adds packets up as litres', (tester) async {
+    final products = [
+      ProductItem.fromJson({
+        'id': 1, 'product_name': 'Cow Milk', 'unit': 'L', 'custom_price': 50, 'standard_b2b_price': 50,
+        'order_packs': [{'litres': 0.5, 'label': '500 ML'}, {'litres': 1, 'label': '1 L'}],
+      }),
+    ];
+    const places = [DeliveryPlace(id: 1, name: 'Kandivali'), DeliveryPlace(id: 2, name: 'Mira Road')];
+    final day = DayPlan.fromJson({
+      'date': '2026-11-29', 'day_name': 'Sunday', 'total_qty': 0, 'total_amount': 0, 'status': 'no_order',
+      'editable': true, 'orders_closed': false, 'order_deadline': '2026-11-28T13:00', 'items': [],
+    });
+    await tester.binding.setSurfaceSize(const Size(420, 1400));
+    await tester.pumpWidget(MaterialApp(home: Builder(builder: (ctx) => Scaffold(body: Center(child: ElevatedButton(
+        onPressed: () => showDayOrderSheet(ctx, day, products: products, places: places), child: const Text('open')))))));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kandivali'), findsOneWidget);
+    expect(find.text('Mira Road'), findsOneWidget);
+    expect(find.text('500 ML packet'), findsNWidgets(2));
+    final boxes = find.byType(TextField);
+    expect(boxes, findsNWidgets(4)); // 2 places x 2 packet sizes
+    await tester.enterText(boxes.at(0), '20'); // Kandivali 500 ML
+    await tester.enterText(boxes.at(3), '6'); // Mira Road 1 L
+    await tester.pump();
+    expect(find.text('10 Liter'), findsOneWidget); // Kandivali header
+    expect(find.text('Place Order • ${rupees(800)}'), findsOneWidget); // 16 L x 50
+    await tester.binding.setSurfaceSize(null);
   });
 }

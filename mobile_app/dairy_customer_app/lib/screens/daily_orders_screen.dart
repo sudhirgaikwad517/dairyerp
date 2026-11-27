@@ -23,6 +23,7 @@ class DailyOrdersScreen extends StatefulWidget {
 class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
   List<DayPlan> _days = [];
   List<ProductItem> _products = [];
+  List<DeliveryPlace> _places = [];
   bool _loading = true;
   String? _error;
 
@@ -38,10 +39,15 @@ class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
       _error = null;
     });
     try {
-      final results = await Future.wait([ApiService.getDays(days: 14), ApiService.getProducts()]);
+      final results = await Future.wait([
+        ApiService.getDays(days: 14),
+        ApiService.getProducts(),
+        ApiService.getDeliveryPlaces().catchError((_) => <DeliveryPlace>[]),
+      ]);
       setState(() {
         _days = results[0] as List<DayPlan>;
         _products = results[1] as List<ProductItem>;
+        _places = results[2] as List<DeliveryPlace>;
       });
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -51,7 +57,7 @@ class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
   }
 
   Future<void> _open(DayPlan day) async {
-    final updated = await showDayOrderSheet(context, day, products: _products);
+    final updated = await showDayOrderSheet(context, day, products: _products, places: _places);
     if (updated != null) {
       setState(() => _days = _days.map((d) => d.date == updated.date ? updated : d).toList());
     }
@@ -229,7 +235,8 @@ List<OrderLineView> dayLines(DayPlan d) => d.items
 /// Opens a day. An ordered day shows its details first (products, quantity x rate, total), with
 /// Change / Cancel while it is still open; an open day without an order goes straight to the order form.
 /// Returns the updated day after a save or cancel, or null.
-Future<DayPlan?> showDayOrderSheet(BuildContext context, DayPlan day, {List<ProductItem>? products}) async {
+Future<DayPlan?> showDayOrderSheet(BuildContext context, DayPlan day,
+    {List<ProductItem>? products, List<DeliveryPlace>? places}) async {
   final messenger = ScaffoldMessenger.of(context);
   final when = DateFormat('EEEE, dd MMM').format(day.day);
   if (day.editable && day.hasOrder) {
@@ -248,6 +255,7 @@ Future<DayPlan?> showDayOrderSheet(BuildContext context, DayPlan day, {List<Prod
       lines: dayLines(day),
       total: day.totalAmount,
       note: SheetNote(
+        '${day.parts.isNotEmpty ? '${partsText(day.parts)}\n\n' : ''}'
         'You can change or cancel this order till $deadline. After that it is locked.',
         icon: Icons.edit_calendar_outlined,
         color: AppTheme.primaryBlue,
@@ -298,24 +306,25 @@ Future<DayPlan?> showDayOrderSheet(BuildContext context, DayPlan day, {List<Prod
       lines: dayLines(day),
       total: day.totalAmount,
       note: SheetNote(
-        day.status == 'delivered'
+        (day.parts.isNotEmpty ? '${partsText(day.parts)}\n\n' : '') +
+        (day.status == 'delivered'
             ? 'Delivered. You are billed only for what was delivered.'
             : day.status == 'out_for_delivery'
             ? 'Your order is on the way.'
-            : 'Locked at ${DateFormat('h:mm a, dd MMM').format(day.orderDeadline)}. Please call the dairy for any change.',
+            : 'Locked at ${DateFormat('h:mm a, dd MMM').format(day.orderDeadline)}. Please call the dairy for any change.'),
         icon: day.status == 'delivered' ? Icons.check_circle_outline : Icons.lock_outline,
       ),
     );
     return null;
   }
   List<ProductItem> list = products ?? [];
-  if (list.isEmpty) {
-    try {
-      list = await ApiService.getProducts();
-    } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: AppTheme.alertRose));
-      return null;
-    }
+  List<DeliveryPlace>? placeList = places;
+  try {
+    if (list.isEmpty) list = await ApiService.getProducts();
+    placeList ??= await ApiService.getDeliveryPlaces();
+  } on ApiException catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e.message), backgroundColor: AppTheme.alertRose));
+    return null;
   }
   if (!context.mounted) return null;
   final updated = await showModalBottomSheet<DayPlan>(
@@ -323,7 +332,7 @@ Future<DayPlan?> showDayOrderSheet(BuildContext context, DayPlan day, {List<Prod
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: Colors.white,
-    builder: (_) => _DayEditor(day: day, products: list),
+    builder: (_) => _DayEditor(day: day, products: list, places: placeList ?? const []),
   );
   if (updated != null) {
     messenger.showSnackBar(
@@ -366,7 +375,7 @@ Future<DayPlan?> _cancelDay(BuildContext context, DayPlan day) async {
   try {
     final updated = await ApiService.setDay(day.day, [
       for (final i in day.items) {'product_id': i.productId, 'quantity': 0.0},
-    ]);
+    ], parts: const []);
     messenger.showSnackBar(
       SnackBar(content: Text('${DateFormat('EEE, dd MMM').format(day.day)}: order cancelled'), backgroundColor: AppTheme.navy),
     );
@@ -380,18 +389,36 @@ Future<DayPlan?> _cancelDay(BuildContext context, DayPlan day) async {
 class _DayEditor extends StatefulWidget {
   final DayPlan day;
   final List<ProductItem> products;
+  final List<DeliveryPlace> places;
 
-  const _DayEditor({required this.day, required this.products});
+  const _DayEditor({required this.day, required this.products, this.places = const []});
 
   @override
   State<_DayEditor> createState() => _DayEditorState();
 }
 
+/// One quantity box: a product (at a delivery place, in a packet size).
+class _Slot {
+  final DeliveryPlace? place;
+  final ProductItem product;
+  final PackSize? pack;
+  const _Slot(this.place, this.product, this.pack);
+
+  String get key => '${place?.id ?? ''}|${product.id}|${pack?.litres ?? ''}';
+  bool get whole => pack != null || product.whole;
+  String get unitText => pack != null ? 'packets' : unitName(product.unit);
+  /// The quantity in the product's unit (litres for packets)
+  double units(double q) => q * (pack?.litres ?? 1);
+}
+
 class _DayEditorState extends State<_DayEditor> {
-  final Map<int, TextEditingController> _qty = {};
+  final Map<String, TextEditingController> _qty = {};
   late final List<ProductItem> _products;
+  late final List<_Slot> _slots;
   bool _saving = false;
   String? _error;
+
+  List<DeliveryPlace?> get _places => widget.places.isEmpty ? [null] : widget.places;
 
   @override
   void initState() {
@@ -414,10 +441,25 @@ class _DayEditorState extends State<_DayEditor> {
         );
       }
     }
-    for (final p in _products) {
-      final current = widget.day.items.where((i) => i.productId == p.id).fold(0.0, (sum, i) => sum + i.quantity);
-      _qty[p.id] = TextEditingController(text: current > 0 ? qty(current).replaceAll(',', '') : '')
-        ..addListener(() => setState(() {}));
+    _slots = [
+      for (final place in _places)
+        for (final p in _products)
+          if (p.packs.isEmpty) _Slot(place, p, null) else for (final pack in p.packs) _Slot(place, p, pack),
+    ];
+    // Current order: from its parts, or (older orders) the total per product
+    final current = <String, double>{};
+    if (widget.day.parts.isNotEmpty) {
+      for (final x in widget.day.parts) {
+        current['${x.pointId ?? ''}|${x.productId}|${x.packLitres ?? ''}'] = x.quantity;
+      }
+    } else if (widget.places.isEmpty) {
+      for (final i in widget.day.items) {
+        current['|${i.productId}|'] = (current['|${i.productId}|'] ?? 0) + i.quantity;
+      }
+    }
+    for (final s in _slots) {
+      final v = current[s.key] ?? 0;
+      _qty[s.key] = TextEditingController(text: v > 0 ? qty(v).replaceAll(',', '') : '')..addListener(() => setState(() {}));
     }
   }
 
@@ -429,7 +471,7 @@ class _DayEditorState extends State<_DayEditor> {
     super.dispose();
   }
 
-  double _value(ProductItem p) => double.tryParse(_qty[p.id]!.text) ?? 0.0;
+  double _value(_Slot s) => double.tryParse(_qty[s.key]!.text) ?? 0.0;
 
   /// Rate for a product on this day: the order's own rate if already on it, else today's rate.
   double _rate(ProductItem p) {
@@ -437,26 +479,56 @@ class _DayEditorState extends State<_DayEditor> {
     return onOrder.isNotEmpty ? onOrder.first.rate : p.price;
   }
 
-  List<OrderLineView> get _lines => _products
-      .where((p) => _value(p) > 0)
-      .map((p) => OrderLineView(name: p.name, unit: p.unit, qty: _value(p), rate: _rate(p), amount: _value(p) * _rate(p)))
-      .toList();
+  /// Total per product in its unit (packets added up as litres): what is billed.
+  Map<int, double> get _totals {
+    final t = <int, double>{};
+    for (final s in _slots) {
+      final v = _value(s);
+      if (v > 0) t[s.product.id] = (t[s.product.id] ?? 0) + s.units(v);
+    }
+    return t;
+  }
+
+  List<OrderLineView> get _lines {
+    final t = _totals;
+    return _products
+        .where((p) => (t[p.id] ?? 0) > 0)
+        .map((p) => OrderLineView(name: p.name, unit: p.unit, qty: t[p.id]!, rate: _rate(p), amount: t[p.id]! * _rate(p)))
+        .toList();
+  }
 
   double get _total => _lines.fold(0.0, (sum, l) => sum + l.amount);
 
   bool get _isChange => widget.day.hasOrder;
 
-  void _step(ProductItem p, int by) {
-    final next = (_value(p) + by).clamp(0, 100000).toDouble();
-    _qty[p.id]!.text = next > 0 ? qty(next).replaceAll(',', '') : '';
+  void _step(_Slot s, int by) {
+    final next = (_value(s) + by).clamp(0, 100000).toDouble();
+    _qty[s.key]!.text = next > 0 ? qty(next).replaceAll(',', '') : '';
+  }
+
+  /// 'Kandivali: 20 x 500 ML, 10 x 1 L Cow Milk' lines for the confirmation
+  String get _splitText {
+    final byPlace = <String, List<String>>{};
+    for (final s in _slots) {
+      final v = _value(s);
+      if (v <= 0) continue;
+      final what = s.pack != null ? '${qty(v)} x ${s.pack!.label}' : qtyUnit(v, s.product.unit);
+      byPlace.putIfAbsent(s.place?.name ?? '', () => []).add('$what ${s.product.name}');
+    }
+    final onlyTotals = widget.places.isEmpty && _slots.every((s) => s.pack == null);
+    if (onlyTotals) return '';
+    return byPlace.entries.map((e) => '${e.key.isEmpty ? '' : '${e.key}: '}${e.value.join(', ')}').join('\n');
   }
 
   Future<void> _save({bool cancel = false}) async {
-    final wanted = _products.where((p) => _value(p) > 0).toList();
+    final wanted = _slots.where((s) => _value(s) > 0).toList();
     if (!cancel) {
-      final bad = wanted.where((p) => p.whole && _value(p) != _value(p).roundToDouble()).toList();
+      final bad = wanted.where((s) => s.whole && _value(s) != _value(s).roundToDouble()).toList();
       if (bad.isNotEmpty) {
-        setState(() => _error = '${bad.first.name} is sold per ${unitName(bad.first.unit)}; enter a whole number');
+        final s = bad.first;
+        setState(() => _error = s.pack != null
+            ? 'Enter whole packets of ${s.product.name} (${s.pack!.label})'
+            : '${s.product.name} is sold per ${unitName(s.product.unit)}; enter a whole number');
         return;
       }
       if (wanted.isEmpty) {
@@ -465,6 +537,7 @@ class _DayEditorState extends State<_DayEditor> {
       }
     }
     final deadline = DateFormat('h:mm a, dd MMM').format(widget.day.orderDeadline);
+    final split = cancel ? '' : _splitText;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -477,6 +550,10 @@ class _DayEditorState extends State<_DayEditor> {
               Text(DateFormat('EEEE, dd MMM').format(widget.day.day), style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
               if (!cancel) OrderLinesTable(lines: _lines, total: _total),
+              if (split.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(split, style: const TextStyle(fontSize: 13)),
+              ],
               const SizedBox(height: 10),
               Text(
                 cancel
@@ -503,8 +580,17 @@ class _DayEditorState extends State<_DayEditor> {
       _error = null;
     });
     try {
-      final items = _products.map((p) => {'product_id': p.id, 'quantity': cancel ? 0.0 : _value(p)}).toList();
-      final updated = await ApiService.setDay(widget.day.day, items);
+      final parts = cancel
+          ? <Map<String, dynamic>>[]
+          : wanted
+              .map((s) => {
+                    'product_id': s.product.id,
+                    'quantity': _value(s),
+                    'point_id': s.place?.id,
+                    'pack_litres': s.pack?.litres,
+                  })
+              .toList();
+      final updated = await ApiService.setDay(widget.day.day, const [], parts: parts);
       if (mounted) Navigator.pop(context, updated);
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -515,11 +601,6 @@ class _DayEditorState extends State<_DayEditor> {
 
   @override
   Widget build(BuildContext context) {
-    // Sizes of one product (500 ML, 1 L) are shown together under the product's name
-    final groups = <String, List<ProductItem>>{};
-    for (final p in _products) {
-      groups.putIfAbsent(p.group, () => []).add(p);
-    }
     final lines = _lines;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -543,6 +624,12 @@ class _DayEditorState extends State<_DayEditor> {
                     'Change or cancel till ${DateFormat('h:mm a, dd MMM').format(widget.day.orderDeadline)} • rates include GST',
                     style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
                   ),
+                  if (widget.places.isNotEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 4),
+                      child: Text('Enter what each place needs. You get one bill for all places.',
+                          style: TextStyle(fontSize: 12.5, color: AppTheme.primaryBlue)),
+                    ),
                 ],
               ),
             ),
@@ -551,7 +638,10 @@ class _DayEditorState extends State<_DayEditor> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
                 children: [
-                  for (final entry in groups.entries) _groupCard(entry.key, entry.value),
+                  for (final place in _places) ...[
+                    if (place != null) _placeHeader(place),
+                    for (final entry in _groups(place).entries) _groupCard(entry.key, entry.value),
+                  ],
                   if (lines.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     const Text(
@@ -610,9 +700,44 @@ class _DayEditorState extends State<_DayEditor> {
     );
   }
 
-  Widget _groupCard(String name, List<ProductItem> items) {
-    final hasSizes = items.length > 1 || items.first.variantName.isNotEmpty;
-    final desc = items.first.description;
+  /// Slots of one place, by product group (sizes of one product together)
+  Map<String, List<_Slot>> _groups(DeliveryPlace? place) {
+    final groups = <String, List<_Slot>>{};
+    for (final s in _slots.where((s) => s.place?.id == place?.id)) {
+      groups.putIfAbsent(s.product.group, () => []).add(s);
+    }
+    return groups;
+  }
+
+  Widget _placeHeader(DeliveryPlace place) {
+    final litres = _slots.where((s) => s.place?.id == place.id && s.product.unit == 'L').fold(0.0, (t, s) => t + s.units(_value(s)));
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.location_on_outlined, color: AppTheme.primaryBlue, size: 20),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(place.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.navy)),
+                if (place.address.isNotEmpty)
+                  Text(place.address, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+              ],
+            ),
+          ),
+          if (litres > 0)
+            Text('${qty(litres)} Liter', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryBlue)),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupCard(String name, List<_Slot> slots) {
+    final hasSizes = slots.length > 1 || slots.first.product.variantName.isNotEmpty || slots.first.pack != null;
+    final desc = slots.first.product.description;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -628,19 +753,26 @@ class _DayEditorState extends State<_DayEditor> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                if (slots.first.pack != null)
+                  Text('${rupees(_rate(slots.first.product))} / Liter', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                 if (desc.isNotEmpty) Text(desc, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
               ],
             ),
           ),
-          for (final p in items) _sizeRow(p, hasSizes),
+          for (final s in slots) _slotRow(s, hasSizes),
           const SizedBox(height: 6),
         ],
       ),
     );
   }
 
-  Widget _sizeRow(ProductItem p, bool hasSizes) {
-    final v = _value(p);
+  Widget _slotRow(_Slot s, bool hasSizes) {
+    final v = _value(s);
+    final p = s.product;
+    final label = s.pack != null ? '${s.pack!.label} packet' : (p.variantName.isNotEmpty ? p.variantName : p.name);
+    final rateText = s.pack != null
+        ? '${rupees(_rate(p) * s.pack!.litres)} / packet'
+        : '${rupees(_rate(p))} / ${unitName(p.unit)}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
       child: Row(
@@ -649,40 +781,38 @@ class _DayEditorState extends State<_DayEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (hasSizes)
-                  Text(
-                    p.variantName.isNotEmpty ? p.variantName : p.name,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                Text('${rupees(_rate(p))} / ${unitName(p.unit)}', style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
+                if (hasSizes) Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                Text(rateText, style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted)),
                 if (v > 0)
                   Text(
-                    rupees(v * _rate(p)),
+                    s.pack != null
+                        ? '${qty(s.units(v))} Liter • ${rupees(s.units(v) * _rate(p))}'
+                        : rupees(v * _rate(p)),
                     style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppTheme.primaryBlue),
                   ),
               ],
             ),
           ),
-          _stepButton(Icons.remove, v > 0 ? () => _step(p, -1) : null),
+          _stepButton(Icons.remove, v > 0 ? () => _step(s, -1) : null),
           SizedBox(
             width: 72,
             child: TextField(
-              controller: _qty[p.id],
+              controller: _qty[s.key],
               textAlign: TextAlign.center,
-              keyboardType: p.whole ? TextInputType.number : const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(p.whole ? RegExp(r'^\d*') : RegExp(r'^\d*\.?\d{0,2}'))],
+              keyboardType: s.whole ? TextInputType.number : const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(s.whole ? RegExp(r'^\d*') : RegExp(r'^\d*\.?\d{0,2}'))],
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               decoration: InputDecoration(
                 hintText: '0',
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-                helperText: unitName(p.unit),
+                helperText: s.unitText,
                 helperStyle: const TextStyle(fontSize: 10.5),
                 border: const OutlineInputBorder(),
               ),
             ),
           ),
-          _stepButton(Icons.add, () => _step(p, 1)),
+          _stepButton(Icons.add, () => _step(s, 1)),
         ],
       ),
     );

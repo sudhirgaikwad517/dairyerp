@@ -1291,6 +1291,18 @@
               <small class="text-dim" id="prod-unit-note"></small>
             </div>
 
+            <div class="col-12" id="prod-packs-box">
+              <label class="form-label text-muted small mb-1">Customers order it in packets (optional)</label>
+              <div class="d-flex gap-3 flex-wrap">
+                <div class="form-check"><input class="form-check-input prod-pack" type="checkbox" value="0.25" id="prod-pack-250"><label class="form-check-label" for="prod-pack-250">250 ML</label></div>
+                <div class="form-check"><input class="form-check-input prod-pack" type="checkbox" value="0.5" id="prod-pack-500"><label class="form-check-label" for="prod-pack-500">500 ML</label></div>
+                <div class="form-check"><input class="form-check-input prod-pack" type="checkbox" value="1" id="prod-pack-1000"><label class="form-check-label" for="prod-pack-1000">1 L</label></div>
+                <div class="form-check"><input class="form-check-input prod-pack" type="checkbox" value="2" id="prod-pack-2000"><label class="form-check-label" for="prod-pack-2000">2 L</label></div>
+                <div class="form-check"><input class="form-check-input prod-pack" type="checkbox" value="5" id="prod-pack-5000"><label class="form-check-label" for="prod-pack-5000">5 L</label></div>
+              </div>
+              <small class="text-dim d-block">Customers then order packets (e.g. 20 × 500 ML + 10 × 1 L). The rate stays per litre and the bill shows total litres. The delivery boy sees the packets.</small>
+            </div>
+
             <div class="col-12">
               <div class="d-flex justify-content-between align-items-end mb-1">
                 <label class="form-label text-muted small mb-0">Sizes and rates *</label>
@@ -1921,6 +1933,77 @@
           <button type="submit" class="btn btn-dairy-primary">Save Payment</button>
         </div>
       </form>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Delivery places of a customer -->
+<div class="modal fade" id="modalPoints" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content dairy-modal">
+      <div class="modal-header dairy-modal-header">
+        <div>
+          <h5 class="modal-title fw-bold"><i class="bi bi-geo-alt me-1"></i> Delivery Places</h5>
+          <small class="text-muted" id="pt-customer-name"></small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <p class="small text-muted mb-3">One customer (e.g. a brand) with milk going to several places. Once a place is added, the customer
+          orders per place in the app (which place gets which product and how much). Each place can go on its own route / delivery boy;
+          the delivery boy sees the place's name, address and packets. The bill stays one, in total litres per product.</p>
+        <div class="table-responsive mb-3">
+          <table class="table table-sm align-middle mb-0">
+            <thead><tr class="small text-muted"><th>Place</th><th>Route / delivery boy</th><th></th></tr></thead>
+            <tbody id="pt-list"></tbody>
+          </table>
+        </div>
+        <form id="form-point" class="border rounded p-3">
+          <input type="hidden" id="pt-id">
+          <h6 class="fw-bold mb-3" id="pt-form-title">Add a place</h6>
+          <div class="row g-2">
+            <div class="col-md-4">
+              <label class="form-label text-muted small">Place name *</label>
+              <input id="pt-name" class="form-control form-dairy-control" maxlength="100" placeholder="e.g. Kandivali" required>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label text-muted small">Address *</label>
+              <input id="pt-address" class="form-control form-dairy-control" placeholder="Shop / godown address" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label text-muted small">Contact person</label>
+              <input id="pt-contact" class="form-control form-dairy-control" maxlength="100">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label text-muted small">Phone</label>
+              <input id="pt-phone" class="form-control form-dairy-control" maxlength="20">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label text-muted small">Stop #</label>
+              <input id="pt-stop" type="number" min="1" class="form-control form-dairy-control" value="1">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label text-muted small">Route</label>
+              <select id="pt-route" class="form-select form-dairy-control"></select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label text-muted small">Delivery boy</label>
+              <select id="pt-driver" class="form-select form-dairy-control"></select>
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="pt-active" checked>
+                <label class="form-check-label" for="pt-active">In use (switch off a place that no longer gets milk)</label>
+              </div>
+            </div>
+          </div>
+          <div class="d-flex gap-2 mt-3">
+            <button type="submit" class="btn btn-dairy-primary" id="pt-save">Add Place</button>
+            <button type="button" class="btn btn-dairy-secondary d-none" id="pt-cancel" onclick="resetPointForm()">Cancel edit</button>
+          </div>
+          <div class="small mt-2" id="pt-result"></div>
+        </form>
+      </div>
     </div>
   </div>
 </div>

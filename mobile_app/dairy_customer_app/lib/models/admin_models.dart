@@ -1,6 +1,8 @@
 /// Data shown in the admin section of the app (same figures as the web admin panel).
 library;
 
+import 'dairy_models.dart';
+
 double _d(dynamic v) => (v as num?)?.toDouble() ?? 0.0;
 double? _dn(dynamic v) => (v as num?)?.toDouble();
 List<int> _ids(dynamic v) => ((v as List?) ?? const []).map((e) => (e as num).toInt()).toList();
@@ -135,6 +137,7 @@ class AdminOrder {
   final bool shortFlag;
   final bool multiProduct;
   final List<AdminOrderItem> items;
+  final String split; // per delivery place / packet size, one line per place; empty = not split
 
   AdminOrder.fromJson(Map<String, dynamic> j)
       : id = (j['id'] as num).toInt(),
@@ -163,7 +166,8 @@ class AdminOrder {
         shortWhat = j['short_what'] as String?,
         shortFlag = j['is_short'] as bool? ?? false,
         multiProduct = j['multi_product'] as bool? ?? false,
-        items = ((j['items'] as List?) ?? const []).map((i) => AdminOrderItem.fromJson(i as Map<String, dynamic>)).toList();
+        items = ((j['items'] as List?) ?? const []).map((i) => AdminOrderItem.fromJson(i as Map<String, dynamic>)).toList(),
+        split = partsText(((j['parts'] as List?) ?? const []).map((x) => DayPart.fromJson(x as Map<String, dynamic>)).toList());
 
   bool get isCancelled => status == 'cancelled';
   // Per product: an order of paneer only has no litres, so litres cannot tell if it was delivered

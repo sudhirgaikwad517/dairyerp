@@ -11,9 +11,11 @@ from backend.app.services import notifications
 from backend.app.services.dispatch_control import dispatch_status
 from backend.app.database import get_db
 from backend.app.models.entities import (
-    DeliveryTrip, Delivery, Order, OrderItem, Product, Customer, Payment, CustomerLedger, User, DeliveryIssue
+    DeliveryTrip, Delivery, DeliveryPoint, Order, OrderItem, OrderPart, Product, Customer, Payment, CustomerLedger,
+    User, DeliveryIssue
 )
 from backend.app.services.order_lines import is_litre, litres_per_unit, whole_unit
+from backend.app.services.order_parts import order_parts, pack_label, part_text, part_units, sync_delivered
 
 router = APIRouter(prefix="/driver", tags=["Driver Web Portal"])
 
@@ -27,7 +29,8 @@ LOCKED_MESSAGE = "This delivery is already confirmed and cannot be changed. Plea
 
 
 class ItemDelivered(BaseModel):
-    item_id: int
+    item_id: Optional[int] = None
+    part_id: Optional[int] = None  # a delivery place's packet line (see /my-trips "items")
     delivered_quantity: float
 
 
@@ -47,14 +50,31 @@ class DeliveryCompletionSchema(BaseModel):
 def _driver_deliveries_query(db: Session, driver_id: int):
     """
     A delivery boy's stops: customers assigned to him, plus customers with no delivery boy
-    on trips he drives.
+    on trips he drives. A stop at one of a customer's delivery places goes to that place's
+    delivery boy, else to whoever drives the trip of the place's route.
     """
     return db.query(Delivery).join(Customer, Customer.id == Delivery.customer_id).join(
         DeliveryTrip, DeliveryTrip.id == Delivery.trip_id
-    ).filter(or_(
-        Customer.assigned_driver_id == driver_id,
-        and_(Customer.assigned_driver_id.is_(None), DeliveryTrip.driver_id == driver_id)
+    ).outerjoin(DeliveryPoint, DeliveryPoint.id == Delivery.point_id).filter(or_(
+        and_(Delivery.point_id.isnot(None), or_(
+            DeliveryPoint.driver_id == driver_id,
+            and_(DeliveryPoint.driver_id.is_(None), DeliveryTrip.driver_id == driver_id),
+        )),
+        and_(Delivery.point_id.is_(None), or_(
+            Customer.assigned_driver_id == driver_id,
+            and_(Customer.assigned_driver_id.is_(None), DeliveryTrip.driver_id == driver_id),
+        )),
     ))
+
+
+def _stop_parts(db: Session, d: Delivery) -> list:
+    """Packet / place lines of a stop; empty when the order is not split (then the order items are used)."""
+    if not d.order_id:
+        return []
+    parts = order_parts(db, d.order_id)
+    if not parts:
+        return []
+    return [x for x in parts if (x.point_id or None) == (d.point_id or None)]
 
 
 def _resolve_driver_id(user: User, driver_id: Optional[int]) -> int:
@@ -99,24 +119,48 @@ def get_driver_assigned_trips(
         c = d.customer
         o = d.order
         o_items = db.query(OrderItem).filter(OrderItem.order_id == o.id).order_by(OrderItem.id).all() if o else []
-        items = [{
-            "item_id": i.id, "product_id": i.product_id,
-            "product_name": products[i.product_id].product_name if i.product_id in products else "Product",
-            "unit": products[i.product_id].unit if i.product_id in products else "",
-            "whole": whole_unit(products[i.product_id].unit) if i.product_id in products else False,
-            "ordered": i.ordered_quantity,
-            "delivered": i.delivered_quantity,
-            "rate": i.unit_price,
-        } for i in o_items]
+        parts = _stop_parts(db, d)
+        if parts:
+            rates = {i.product_id: i.unit_price for i in o_items}
+            # One line per product and packet size at this place: "Cow Milk Brand Pouch - 500 ML", 20 packets
+            items = []
+            for x in parts:
+                p = products.get(x.product_id)
+                name = p.product_name if p else "Product"
+                items.append({
+                    # item_id = part id too, so the delivery page sends it back as it does for products
+                    "item_id": x.id, "part_id": x.id, "product_id": x.product_id,
+                    "product_name": f"{name} - {pack_label(x.pack_litres)}" if x.pack_litres else name,
+                    "unit": "packet" if x.pack_litres else (p.unit if p else ""),
+                    "whole": True if x.pack_litres else (whole_unit(p.unit) if p else False),
+                    "pack_litres": x.pack_litres,
+                    "ordered": x.quantity,
+                    "delivered": x.delivered_quantity,
+                    "rate": round((rates.get(x.product_id) or 0) * (x.pack_litres or 1), 2),
+                    "text": part_text(x, p),
+                })
+        else:
+            items = [{
+                "item_id": i.id, "product_id": i.product_id,
+                "product_name": products[i.product_id].product_name if i.product_id in products else "Product",
+                "unit": products[i.product_id].unit if i.product_id in products else "",
+                "whole": whole_unit(products[i.product_id].unit) if i.product_id in products else False,
+                "ordered": i.ordered_quantity,
+                "delivered": i.delivered_quantity,
+                "rate": i.unit_price,
+            } for i in o_items]
+        point = db.query(DeliveryPoint).filter(DeliveryPoint.id == d.point_id).first() if d.point_id else None
         stops.append({
             "delivery_id": d.id,
             "sequence": len(stops) + 1,
             "status": d.status,
             "customer_id": c.id,
-            "business_name": c.business_name,
-            "contact_person": c.contact_person,
-            "phone": c.phone,
-            "delivery_address": c.delivery_address,
+            # A place of a brand shows as "XYZ Brand - Kandivali", with that place's address and phone
+            "business_name": f"{c.business_name} - {point.name}" if point else c.business_name,
+            "point_name": point.name if point else None,
+            "contact_person": (point.contact_person if point and point.contact_person else c.contact_person),
+            "phone": (point.phone if point and point.phone else c.phone),
+            "delivery_address": point.address if point else c.delivery_address,
             "order_number": o.order_number if o else "",
             "ordered_litres": d.total_ordered_litres,
             "delivered_litres": d.total_delivered_litres,
@@ -128,7 +172,8 @@ def get_driver_assigned_trips(
             "photo_ids": [a.id for a in attachments_for(db, "delivery", d.id)],
             "has_signature": bool(d.customer_signature_url),
             "items": items,
-            "order_amount": o.total_amount if o else 0.0,
+            "order_amount": (round(sum(it["ordered"] * it["rate"] for it in items), 2) if parts
+                             else (o.total_amount if o else 0.0)),
             # A delivery boy confirms a stop once; after that only the office can correct it
             "locked": d.status in DONE_STATUSES and user.role not in ADMIN_ROLES,
         })
@@ -209,6 +254,9 @@ def complete_delivery_stop(
     if not o_items:
         raise HTTPException(status_code=400, detail="This order has no products")
     products = {p.id: p for p in db.query(Product).filter(Product.id.in_([i.product_id for i in o_items])).all()}
+    stop_parts = _stop_parts(db, delivery)
+    if stop_parts:
+        return _complete_parts(db, delivery, stop_parts, o_items, products, payload, user)
     if payload.items is not None:
         given = {}
         for it in payload.items:
@@ -318,6 +366,115 @@ def complete_delivery_stop(
         "shortage_litres": delivery.total_shortage_litres,
         "items": [{"item_id": i.id, "ordered": i.ordered_quantity, "delivered": i.delivered_quantity} for i in o_items],
         "collected_amount": delivery.collected_amount
+    }
+
+
+def _collect_payment(db: Session, delivery: Delivery, payload: DeliveryCompletionSchema) -> None:
+    """Money the delivery boy took at the stop: payment, ledger and bills."""
+    delivery.collected_amount = round((delivery.collected_amount or 0.0) + payload.collected_amount, 2)
+    delivery.collected_payment_method = payload.payment_method or "cash"
+    pay = Payment(
+        payment_number=f"PAY-DRV-{delivery.id}-{int(datetime.utcnow().timestamp())}",
+        customer_id=delivery.customer_id, amount=payload.collected_amount,
+        reference_number=f"DELIVERY-{delivery.id}", payment_method=delivery.collected_payment_method,
+        remarks=f"Collected by driver for delivery #{delivery.id}"
+    )
+    db.add(pay)
+    cust = db.query(Customer).filter(Customer.id == delivery.customer_id).first()
+    if cust:
+        pay.invoice_id = apply_payment_to_bills(db, cust.id, payload.collected_amount)
+        db.add(CustomerLedger(
+            customer_id=cust.id, transaction_date=date.today(), transaction_type="payment",
+            reference_number=pay.payment_number, debit_amount=0.0, credit_amount=payload.collected_amount,
+            running_balance=0.0, narration=f"Payment received by Driver ({payload.payment_method}) at delivery"
+        ))
+        recalculate_ledger(db, cust)
+
+
+def _complete_parts(db: Session, delivery: Delivery, parts: List[OrderPart], o_items: List[OrderItem],
+                    products: dict, payload: DeliveryCompletionSchema, user: User):
+    """
+    Confirm a stop whose order is split per delivery place / packet size: the delivery boy enters
+    what he handed over per line (packets). The order counts as delivered once every place is done.
+    """
+    given = {}
+    for it in payload.items or []:
+        key = it.part_id if it.part_id is not None else it.item_id
+        if key is None:
+            continue
+        if key in given:
+            raise HTTPException(status_code=400, detail="A product is listed twice")
+        given[key] = it.delivered_quantity
+    if set(given) != {x.id for x in parts}:
+        raise HTTPException(status_code=400, detail="Enter the delivered quantity for every product at this stop")
+    for x in parts:
+        q, p = given[x.id], products.get(x.product_id)
+        name = (p.product_name if p else "a product") + (f" ({pack_label(x.pack_litres)})" if x.pack_litres else "")
+        if q is None or q < 0:
+            raise HTTPException(status_code=400, detail=f"Delivered quantity of {name} cannot be negative")
+        if q > (x.quantity or 0) + 1e-9:
+            raise HTTPException(status_code=400, detail=f"Delivered {name} cannot be more than ordered ({x.quantity:g})")
+        if (x.pack_litres or (p and whole_unit(p.unit))) and abs(q - round(q)) > 1e-9:
+            raise HTTPException(status_code=400, detail=f"Enter whole packets of {name}")
+    any_short = any(round((x.quantity or 0) - given[x.id], 3) > 0 for x in parts)
+    if any_short and (payload.shortage_reason or "none") == "none":
+        raise HTTPException(status_code=400, detail="Select why less was delivered")
+
+    edited = delivery.status in DONE_STATUSES
+    for x in parts:
+        x.delivered_quantity = round(given[x.id], 3)
+    milk = lambda x: x.pack_litres or litres_per_unit(products.get(x.product_id))  # noqa: E731
+    delivery.total_ordered_litres = round(sum((x.quantity or 0) * milk(x) for x in parts), 3)
+    delivery.total_delivered_litres = round(sum((x.delivered_quantity or 0) * milk(x) for x in parts), 3)
+    delivery.total_shortage_litres = round(max(0.0, delivery.total_ordered_litres - delivery.total_delivered_litres), 3)
+    delivery.shortage_reason = payload.shortage_reason if any_short else "none"
+    delivery.shortage_notes = payload.shortage_notes
+    delivery.delivered_to_person = payload.recipient_name
+    if payload.signature_data_url:
+        if not payload.signature_data_url.startswith("data:image/png;base64,") or len(payload.signature_data_url) > 300_000:
+            raise HTTPException(status_code=400, detail="Invalid signature image")
+        delivery.customer_signature_url = payload.signature_data_url
+    delivery.status = "partially_delivered" if any_short else "delivered"
+    delivery.departure_time = datetime.now()
+    if payload.collected_amount > 0:
+        _collect_payment(db, delivery, payload)
+
+    order = delivery.order
+    db.flush()
+    sync_delivered(db, order)
+    all_done = all(d.status in DONE_STATUSES for d in db.query(Delivery).filter(Delivery.order_id == order.id).all())
+    if all_done:
+        order.status = "delivered"
+
+    point = db.query(DeliveryPoint).filter(DeliveryPoint.id == delivery.point_id).first() if delivery.point_id else None
+    lines = []
+    for x in parts:
+        p = products.get(x.product_id)
+        name = (p.product_name if p else "Product") + (f" {pack_label(x.pack_litres)}" if x.pack_litres else "")
+        lines.append((name if not point else f"{name} at {point.name}", "packets" if x.pack_litres else (p.unit if p else ""),
+                      x.quantity or 0.0, x.delivered_quantity or 0.0))
+    notifications.delivery_done(db, delivery.customer, order.delivery_date, lines,
+                                (payload.shortage_reason or "").strip() or None if any_short else None,
+                                user.full_name or user.username, edited)
+    if payload.collected_amount > 0:
+        notifications.payment_received(db, delivery.customer, payload.collected_amount, delivery.collected_payment_method,
+                                       date.today(), collected_by=user.full_name or user.username)
+    trip = delivery.trip
+    if trip:
+        db.flush()
+        delivered = sum(d.total_delivered_litres or 0.0 for d in trip.deliveries)
+        trip.total_milk_litres_delivered = delivered
+        trip.transport_cost_per_litre = round((trip.total_transport_cost or 0.0) / delivered, 3) if delivered else 0.0
+    db.commit()
+    return {
+        "status": "success",
+        "message": f"Delivery #{delivery.id} confirmed for {delivery.customer.business_name}"
+                   + (f" - {point.name}" if point else ""),
+        "delivered_litres": delivery.total_delivered_litres,
+        "shortage_litres": delivery.total_shortage_litres,
+        "items": [{"part_id": x.id, "ordered": x.quantity, "delivered": x.delivered_quantity} for x in parts],
+        "collected_amount": delivery.collected_amount,
+        "order_delivered": all_done,
     }
 
 

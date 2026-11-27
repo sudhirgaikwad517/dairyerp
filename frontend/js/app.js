@@ -13,6 +13,22 @@ let tripsCache = [];
 // ₹ amount with Indian grouping
 const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
+// "Kandivali: 20 × 500 ML, 10 × 1 L Cow Milk • Mira Road: 6 × 1 L Cow Milk"
+function partsSummary(parts) {
+  const by = new Map();
+  parts.forEach(x => {
+    const k = x.point_name || '';
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(`${x.text} ${x.product_name}`);
+  });
+  return [...by.entries()].map(([k, v]) => (k ? `${k}: ` : '') + v.join(', ')).join(' • ');
+}
+
+// 0.5 -> "500 ML", 1 -> "1 L"
+function packLabel(l) {
+  return l < 1 ? `${Math.round(l * 1000)} ML` : `${l} L`;
+}
+
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
@@ -288,6 +304,7 @@ function renderCustomerTable() {
             : ''}</div>
         <small class="text-muted">${esc(c.contact_person)} • ${esc(c.phone)}</small>
         <br><small class="text-muted">${esc(c.delivery_address)}</small>
+        ${(c.points || []).length ? `<br><small class="text-primary"><i class="bi bi-geo-alt"></i> ${c.points.length} places: ${c.points.map(p => esc(p.name)).join(', ')}</small>` : ''}
       </td>
       <td>
         <span>${esc(c.route_name)}</span>${c.assigned_route_id ? ` <small class="text-muted">• Stop ${c.route_stop_sequence}</small>` : ''}
@@ -311,6 +328,9 @@ function renderCustomerTable() {
         <button class="btn btn-sm ${c.has_login ? (c.login_active ? 'btn-outline-success' : 'btn-outline-secondary') : 'btn-outline-warning'}"
           onclick="openCustomerLogin(${c.id})" title="${c.has_login ? 'App login: reset password / enable / disable' : 'Create app login'}">
           <i class="bi bi-key"></i> ${c.has_login ? 'Login' : 'Set Login'}
+        </button>
+        <button class="btn btn-sm btn-outline-primary" onclick="openPoints(${c.id})" title="Delivery places (one brand, several shops)">
+          <i class="bi bi-geo-alt"></i>${(c.points || []).length ? ' ' + c.points.length : ''}
         </button>
         <button class="btn btn-sm btn-outline-info" onclick="viewCustomerLedger(${c.id})" title="Ledger">
           <i class="bi bi-journal-text"></i>
@@ -390,6 +410,94 @@ window.openCustomerModal = async function(customerId = null) {
   document.getElementById('cust-save-btn').innerText = c ? 'Save Changes' : 'Add Customer';
   new bootstrap.Modal(document.getElementById('modalCustomer')).show();
 };
+
+// ---- Delivery places of a customer ----
+let pointsCustomer = null;
+let pointsCache = [];
+
+window.openPoints = async function(customerId) {
+  pointsCustomer = customersCache.find(x => x.id === customerId);
+  if (!pointsCustomer) return;
+  try {
+    const [drivers, routes] = await Promise.all([DairyAPI.getDrivers(), DairyAPI.getRoutes(true)]);
+    driversCache = drivers;
+    routesAll = routes;
+  } catch (err) {
+    alert('Could not load routes: ' + err.message);
+    return;
+  }
+  document.getElementById('pt-customer-name').innerText = `${pointsCustomer.business_name} • ${pointsCustomer.customer_code}`;
+  document.getElementById('pt-route').innerHTML = `<option value="">Customer's route (${esc(pointsCustomer.route_name || 'none')})</option>` +
+    routesAll.filter(r => r.is_active).map(r => `<option value="${r.id}">${esc(r.route_name)}${r.driver_name ? ' • ' + esc(r.driver_name) : ''}</option>`).join('');
+  document.getElementById('pt-driver').innerHTML = '<option value="">The route\'s delivery boy</option>' +
+    driversCache.filter(d => d.is_active).map(d => `<option value="${d.id}">${esc(d.full_name)} (${esc(d.phone)})</option>`).join('');
+  resetPointForm();
+  await loadPoints();
+  new bootstrap.Modal(document.getElementById('modalPoints')).show();
+};
+
+async function loadPoints() {
+  const box = document.getElementById('pt-list');
+  try {
+    pointsCache = await DairyAPI.getCustomerPoints(pointsCustomer.id);
+  } catch (err) {
+    box.innerHTML = `<tr><td colspan="3" class="text-danger">${esc(err.message)}</td></tr>`;
+    return;
+  }
+  box.innerHTML = pointsCache.length ? pointsCache.map(p => `
+    <tr class="${p.is_active ? '' : 'opacity-50'}">
+      <td><div class="fw-bold">${esc(p.name)} ${p.is_active ? '' : '<span class="badge bg-light text-muted">OFF</span>'}</div>
+        <small class="text-muted">${esc(p.address)}${p.phone ? ' • ' + esc(p.phone) : ''}</small></td>
+      <td class="small">${p.route_name ? esc(p.route_name) : '<span class="text-muted">Customer\'s route</span>'}
+        <br>${p.driver_name ? esc(p.driver_name) : '<span class="text-muted">Route\'s delivery boy</span>'}</td>
+      <td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="editPoint(${p.id})"><i class="bi bi-pencil"></i></button></td>
+    </tr>`).join('')
+    : '<tr><td colspan="3" class="text-muted small">No places yet: all milk goes to the customer\'s delivery address.</td></tr>';
+}
+
+window.resetPointForm = function() {
+  document.getElementById('form-point').reset();
+  document.getElementById('pt-id').value = '';
+  document.getElementById('pt-stop').value = (pointsCache.length || 0) + 1;
+  document.getElementById('pt-active').checked = true;
+  document.getElementById('pt-form-title').innerText = 'Add a place';
+  document.getElementById('pt-save').innerText = 'Add Place';
+  document.getElementById('pt-cancel').classList.add('d-none');
+  document.getElementById('pt-result').innerHTML = '';
+};
+
+window.editPoint = function(id) {
+  const p = pointsCache.find(x => x.id === id);
+  if (!p) return;
+  const set = (k, v) => { document.getElementById(k).value = v ?? ''; };
+  set('pt-id', p.id); set('pt-name', p.name); set('pt-address', p.address); set('pt-contact', p.contact_person);
+  set('pt-phone', p.phone); set('pt-stop', p.stop_sequence); set('pt-route', p.route_id); set('pt-driver', p.driver_id);
+  document.getElementById('pt-active').checked = p.is_active;
+  document.getElementById('pt-form-title').innerText = `Edit ${p.name}`;
+  document.getElementById('pt-save').innerText = 'Save Place';
+  document.getElementById('pt-cancel').classList.remove('d-none');
+  document.getElementById('pt-result').innerHTML = '';
+};
+
+async function savePoint(e) {
+  e.preventDefault();
+  const val = (k) => document.getElementById(k).value.trim();
+  const id = parseInt(val('pt-id')) || null;
+  const data = {
+    name: val('pt-name'), address: val('pt-address'), contact_person: val('pt-contact') || null, phone: val('pt-phone') || null,
+    route_id: parseInt(val('pt-route')) || null, driver_id: parseInt(val('pt-driver')) || null,
+    stop_sequence: parseInt(val('pt-stop')) || 1, is_active: document.getElementById('pt-active').checked,
+  };
+  try {
+    await DairyAPI.saveCustomerPoint(pointsCustomer.id, id, data);
+    resetPointForm();
+    document.getElementById('pt-result').innerHTML = `<span class="text-success">${esc(data.name)} saved.</span>`;
+    await loadPoints();
+    await loadCustomerTable();
+  } catch (err) {
+    document.getElementById('pt-result').innerHTML = `<span class="text-danger">${esc(err.message)}</span>`;
+  }
+}
 
 // Customer app login
 window.openCustomerLogin = function(customerId) {
@@ -991,29 +1099,45 @@ function fillOrderCustomers() {
   if (keep && [...select.options].some(o => o.value === keep)) select.value = keep;
 }
 
-// One quantity box per product on sale (plus any switched-off product already on this order)
+// One quantity box per product on sale (plus any switched-off product already on this order).
+// A product ordered in packets gets a box per packet size; a customer with delivery places gets
+// the boxes once per place. Everything is sent as parts (place, product, packet size, quantity).
 const WHOLE_UNITS = ['pcs', 'packet', 'box', 'pouch', 'bottle'];
-function renderOrderItemInputs(currentItems = []) {
+function renderOrderItemInputs(currentItems = [], currentParts = []) {
   const box = document.getElementById('ao-items');
-  const current = Object.fromEntries(currentItems.map(i => [i.product_id, i]));
-  const list = productsCache.map(p => ({ id: p.id, name: p.product_name, unit: p.unit }));
+  const customer = customersCache.find(c => String(c.id) === document.getElementById('ao-customer').value);
+  const places = (customer && customer.points && customer.points.length) ? customer.points : [null];
+  const list = productsCache.map(p => ({ id: p.id, name: p.product_name, unit: p.unit, packs: p.order_packs || [] }));
   currentItems.forEach(i => {
-    if (!list.some(p => p.id === i.product_id)) list.push({ id: i.product_id, name: i.product_name + ' (off sale)', unit: i.unit });
+    if (!list.some(p => p.id === i.product_id)) list.push({ id: i.product_id, name: i.product_name + ' (off sale)', unit: i.unit, packs: [] });
   });
-  box.innerHTML = list.map(p => {
-    const whole = WHOLE_UNITS.includes(p.unit);
-    const val = current[p.id] ? current[p.id].quantity : '';
+  const key = (pt, pid, pack) => `${pt || ''}|${pid}|${pack || ''}`;
+  const current = {};
+  if (currentParts.length) {
+    currentParts.forEach(x => { current[key(x.point_id, x.product_id, x.pack_litres)] = x.quantity; });
+  } else {
+    // An older order without parts: quantities per product (packets cannot be shown)
+    currentItems.forEach(i => { current[key(null, i.product_id, null)] = i.quantity; });
+  }
+  const input = (pt, p, pack) => {
+    const whole = pack || WHOLE_UNITS.includes(p.unit);
+    const val = current[key(pt && pt.id, p.id, pack)] ?? '';
+    const label = pack ? `${esc(p.name)} <span class="text-dim">(${packLabel(pack)} packets)</span>` : `${esc(p.name)} <span class="text-dim">(${esc(p.unit)})</span>`;
     return `<div class="col-6 col-md-4">
-        <label class="form-label text-muted small mb-1" for="ao-p-${p.id}">${esc(p.name)} <span class="text-dim">(${esc(p.unit)})</span></label>
-        <input type="number" id="ao-p-${p.id}" data-product-id="${p.id}" class="form-control form-control-sm form-dairy-control ao-qty"
+        <label class="form-label text-muted small mb-1">${label}</label>
+        <input type="number" data-product-id="${p.id}" data-point-id="${pt ? pt.id : ''}" data-pack="${pack || ''}"
+          class="form-control form-control-sm form-dairy-control ao-qty"
           min="0" step="${whole ? 1 : 'any'}" value="${val}" placeholder="0" inputmode="decimal">
       </div>`;
-  }).join('');
+  };
+  box.innerHTML = places.map(pt => (pt ? `<div class="col-12 fw-bold small text-primary mt-2"><i class="bi bi-geo-alt"></i> ${esc(pt.name)}</div>` : '') +
+    list.map(p => (p.packs.length ? p.packs.map(pack => input(pt, p, pack)).join('') : input(pt, p, null))).join('')).join('');
 }
 
 function orderFormItems() {
   return [...document.querySelectorAll('#ao-items .ao-qty')].map(inp => ({
-    product_id: parseInt(inp.dataset.productId), quantity: parseFloat(inp.value) || 0
+    product_id: parseInt(inp.dataset.productId), quantity: parseFloat(inp.value) || 0,
+    point_id: parseInt(inp.dataset.pointId) || null, pack_litres: parseFloat(inp.dataset.pack) || null,
   }));
 }
 
@@ -1037,7 +1161,8 @@ async function showCurrentOrder() {
     } else {
       out.innerHTML = `Current order: <b>${esc(o.what)}</b> • ${inr(o.total_amount)} • ${esc(o.status.replace(/_/g, ' '))}` +
         (['confirmed', 'created'].includes(o.status) ? '' : ' • <span class="text-warning">already dispatched, cannot be changed</span>');
-      renderOrderItemInputs(o.items.map(i => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, quantity: i.quantity })));
+      renderOrderItemInputs(o.items.map(i => ({ product_id: i.product_id, product_name: i.product_name, unit: i.unit, quantity: i.quantity })),
+        o.parts || []);
     }
   } catch (err) {
     out.innerHTML = '';
@@ -1073,7 +1198,7 @@ async function setupClaimsAndDispatch() {
       const res = await DairyAPI.createOrder({
         customer_id: parseInt(document.getElementById('ao-customer').value),
         delivery_date: document.getElementById('ao-date').value,
-        items
+        parts: items
       });
       out.innerHTML = res.order_status === 'cancelled'
         ? `<span class="text-warning">Order ${esc(res.order_number)} cancelled.</span>`
@@ -1422,7 +1547,8 @@ function renderOrdersSummary() {
       <div class="col-12">
         <div class="d-flex flex-wrap gap-2 small">${s.products.map(p => `
           <span class="badge bg-light text-dark border fw-normal py-2 px-3"><b>${esc(p.product_name)}</b>:
-            ${num(p.quantity)} ${esc(p.unit)} • ${p.customers} customer(s) • ₹${num(p.amount)}</span>`).join('')}</div>
+            ${num(p.quantity)} ${esc(p.unit)} • ${p.customers} customer(s) • ₹${num(p.amount)}${(p.packs || []).length
+              ? ` • packets: ${p.packs.map(k => `${num(k.packets)} × ${esc(k.label)}`).join(', ')}` : ''}</span>`).join('')}</div>
       </div>` : '') +
     (s.not_ordered.length ? `
       <div class="col-12">
@@ -1615,7 +1741,7 @@ function renderProducts() {
       </tr>` + items.map(p => `
       <tr class="product-size-row ${p.is_active ? '' : 'opacity-50'}">
         <td class="ps-4"><span class="badge rounded-pill text-bg-light border me-1">${esc(p.variant_name || '-')}</span>
-          <small class="text-muted">${esc(p.sku)}${p.litres_per_unit ? ` • ${qtyText(p.litres_per_unit)} L each` : ''}</small></td>
+          <small class="text-muted">${esc(p.sku)}${p.litres_per_unit ? ` • ${qtyText(p.litres_per_unit)} L each` : ''}${(p.order_packs || []).length ? ` • ordered in ${p.order_packs.map(packLabel).join(' / ')} packets` : ''}</small></td>
         <td>${esc(UNIT_LABEL[p.unit] || p.unit)}</td>
         <td class="text-end fw-bold">${productRateCell(p)}</td>
         <td></td>
@@ -1665,6 +1791,7 @@ window.removeSizeRow = function(btn) {
 };
 
 function updateSizeHints() {
+  if (document.getElementById('prod-packs-box')) showPacksBox();
   const unit = document.getElementById('prod-unit').value;
   const packs = PACK_UNITS.includes(unit);
   document.querySelectorAll('.ps-litres-col').forEach(el => el.classList.toggle('d-none', !packs));
@@ -1714,6 +1841,9 @@ window.openProductModal = function(groupIndex, addSize = false) {
   set('prod-hsn', f?.hsn_code);
   set('prod-sort', f ? f.sort_order : (productGroups.length + 1));
   set('prod-desc', f?.description);
+  const packs = (f && f.order_packs) || [];
+  document.querySelectorAll('.prod-pack').forEach(cb => { cb.checked = packs.includes(parseFloat(cb.value)); });
+  showPacksBox();
   // A product already ordered keeps its unit (old bills use it); litres may only be renamed to packs,
   // and packs with their litres known may become litres (quantities and rates are converted)
   const ordered = g && g.items.some(p => p.times_ordered);
@@ -1735,6 +1865,12 @@ window.openProductModal = function(groupIndex, addSize = false) {
   document.getElementById('prod-result').innerHTML = '';
   new bootstrap.Modal(document.getElementById('modalProduct')).show();
 };
+
+// Packets are for a product sold per litre with no sizes
+function showPacksBox() {
+  const one = document.querySelectorAll('#prod-sizes tr').length <= 1;
+  document.getElementById('prod-packs-box').classList.toggle('d-none', !(document.getElementById('prod-unit').value === 'L' && one));
+}
 
 window.mergeProductSizes = async function() {
   const g = productFormGroup;
@@ -1769,7 +1905,7 @@ function setupProducts() {
   if (!nav) return;
   nav.addEventListener('click', loadProducts);
   document.getElementById('prod-show-off').addEventListener('change', renderProducts);
-  document.getElementById('prod-unit').addEventListener('change', () => { convertSizeRates(); updateSizeHints(); });
+  document.getElementById('prod-unit').addEventListener('change', () => { convertSizeRates(); updateSizeHints(); showPacksBox(); });
   loadProducts();
   document.getElementById('form-product').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1788,6 +1924,8 @@ function setupProducts() {
       product_name: val('prod-name'), category: val('prod-category') || 'Milk', unit: val('prod-unit'),
       gst_rate: parseFloat(val('prod-gst')) || 0, hsn_code: val('prod-hsn') || null,
       sort_order: parseInt(val('prod-sort')) || 0, description: val('prod-desc') || null, variants,
+      order_packs: val('prod-unit') === 'L' && variants.length === 1
+        ? [...document.querySelectorAll('.prod-pack:checked')].map(cb => parseFloat(cb.value)) : [],
     };
     if (packs && variants.some(v => !v.litres_per_unit) && !confirm(
       'Some sizes have no "Litres in 1" filled in, so their milk is not counted in litre totals. Save anyway?')) return;
@@ -2133,6 +2271,8 @@ function renderOrdersTable() {
       <td style="min-width: 190px;">
         <div class="fw-bold">${esc(o.customer_name)}</div>
         <small class="text-muted">${esc([o.route_name, o.driver_name].filter(Boolean).join(' • ') || 'No route')}</small>
+        ${o.status !== 'cancelled' && (o.parts || []).length ? `<br><small class="text-primary">${esc(partsSummary(o.parts))}</small>` : ''}
+        ${o.places > 1 ? `<br><small class="text-muted">${o.places_delivered}/${o.places} places delivered</small>` : ''}
       </td>
       <td class="text-end fw-bold text-nowrap">${o.status === 'cancelled' ? '-' : qtyText(o, 'quantity')}</td>
       <td class="text-end text-nowrap ${short ? 'text-danger fw-bold' : ''}">${o.delivered_litres === null ? '<span class="text-muted">-</span>' : qtyText(o, 'delivered_quantity')}
@@ -2170,8 +2310,12 @@ ${order.notes}` : '');
       <td class="text-end">${money(i.unit_price)}</td>
       <td class="text-end fw-semibold">${money(i.total_amount)}</td>
     </tr>`).join('');
-  const extra = order.transport_charge > 0 ? `
-    <tr><td colspan="3" class="text-end text-muted">Transport charge</td><td class="text-end">${money(order.transport_charge)}</td></tr>` : '';
+  const extra = (order.transport_charge > 0 ? `
+    <tr><td colspan="3" class="text-end text-muted">Transport charge</td><td class="text-end">${money(order.transport_charge)}</td></tr>` : '') +
+    ((order.parts || []).length ? `
+    <tr><td colspan="4" class="small"><b>Delivery split:</b><br>${order.parts.map(x =>
+      `${x.point_name ? `<b>${esc(x.point_name)}</b>: ` : ''}${esc(x.product_name)} ${esc(x.text)}` +
+      (x.delivered_quantity !== null && x.delivered_quantity !== x.quantity ? ` <span class="text-danger">(delivered ${fmtQty(x.delivered_quantity)})</span>` : '')).join('<br>')}</td></tr>` : '');
   document.getElementById('order-items-tbody').innerHTML = rows + extra + `
     <tr class="sr-grand-row"><td colspan="3">TOTAL (ORDERED)</td><td class="text-end">${money(order.total_amount)}</td></tr>` +
     (order.billed_amount !== null && order.billed_amount !== order.total_amount ? `
@@ -3206,6 +3350,7 @@ window.loadSalesReport = async function() {
 // Form Handlers
 function setupModalForms() {
   document.getElementById('form-customer-rates').addEventListener('submit', saveCustomerRates);
+  document.getElementById('form-point').addEventListener('submit', savePoint);
   document.getElementById('form-standard-prices').addEventListener('submit', saveStandardPrices);
   document.getElementById('rates-search').addEventListener('input', (e) => {
     const term = e.target.value.trim().toLowerCase();

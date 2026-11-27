@@ -15,6 +15,7 @@ from backend.app.services.daily_orders import dispatch_day, order_deadline, set_
 from backend.app.services.dispatch_control import (DISPATCH_LOCK, check_manual_dispatch, dispatch_status,
                                                     release_hold, set_hold)
 from backend.app.services.order_lines import describe, litres_per_unit, order_lines, order_what
+from backend.app.services.order_parts import active_points, pack_label, pack_totals, parts_view, point_dict
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -27,6 +28,13 @@ class OrderItemInput(BaseModel):
     quantity: float
 
 
+class OrderPartInput(BaseModel):
+    product_id: int
+    quantity: float
+    point_id: Optional[int] = None  # delivery place
+    pack_litres: Optional[float] = None  # packet size, e.g. 0.5
+
+
 class HoldSchema(BaseModel):
     day: date
     note: str
@@ -35,7 +43,8 @@ class HoldSchema(BaseModel):
 class CreateOrderSchema(BaseModel):
     customer_id: int
     delivery_date: Optional[str] = None
-    items: List[OrderItemInput]
+    items: List[OrderItemInput] = []
+    parts: Optional[List[OrderPartInput]] = None  # per delivery place / packet size; replaces items
     notes: Optional[str] = None
 
 
@@ -48,7 +57,8 @@ def _parse_day(value: Optional[str]) -> date:
 
 def _order_dict(db: Session, o: Order, products, routes, drivers) -> dict:
     items = db.query(OrderItem).filter(OrderItem.order_id == o.id).all()
-    delivery = db.query(Delivery).filter(Delivery.order_id == o.id).order_by(Delivery.id.desc()).first()
+    all_deliveries = db.query(Delivery).filter(Delivery.order_id == o.id).order_by(Delivery.id).all()
+    delivery = all_deliveries[-1] if all_deliveries else None
     trip = db.query(DeliveryTrip).filter(DeliveryTrip.id == delivery.trip_id).first() if delivery else None
     customer = o.customer
     route = routes.get(trip.route_id if trip else (customer.assigned_route_id if customer else None))
@@ -93,7 +103,9 @@ def _order_dict(db: Session, o: Order, products, routes, drivers) -> dict:
         "is_short": bool(short_items),
         "short_what": describe((round(r["ordered"] - r["delivered"], 3), r["product"]) for r in short_items) if short_items else None,
         "multi_product": len(rows) > 1,
-        "delivery_status": delivery.status if delivery else None,
+        "delivery_status": (delivery.status if len(all_deliveries) < 2 else
+                            ("delivered" if all(d.status in ("delivered", "partially_delivered") for d in all_deliveries)
+                             else "pending")) if delivery else None,
         "shortage_reason": delivery.shortage_reason if delivery and delivery.shortage_reason not in (None, "none") else None,
         "rate": rates[0] if len(rates) == 1 and len(rows) == 1 else None,
         "subtotal": o.subtotal,
@@ -107,9 +119,13 @@ def _order_dict(db: Session, o: Order, products, routes, drivers) -> dict:
         "delivery_id": delivery.id if delivery else None,
         "delivered_at": delivery.departure_time.isoformat() if delivery and delivery.departure_time and delivered else None,
         "delivered_to": delivery.delivered_to_person if delivery else None,
-        "photo_ids": [a.id for a in attachments_for(db, "delivery", delivery.id)] if delivery else [],
+        "photo_ids": [a.id for d in all_deliveries for a in attachments_for(db, "delivery", d.id)],
         "has_signature": bool(delivery and delivery.customer_signature_url),
         "items": items_detail,
+        # Split per delivery place / packet size (empty when the order is not split)
+        "parts": parts_view(db, o, products),
+        "places_delivered": sum(1 for d in all_deliveries if d.status in ("delivered", "partially_delivered")),
+        "places": len(all_deliveries),
     }
 
 
@@ -159,6 +175,11 @@ def day_summary(day: Optional[str] = None, db: Session = Depends(get_db)):
             t["litres"] = round(t["litres"] + r["ordered"] * litres_per_unit(p), 3)
             t["amount"] = round(t["amount"] + r["ordered_amount"], 2)
             t["customers"] += 1
+    # Packets to load per product: {"500 ML": 120, "1 L": 80}
+    for pid, packs in pack_totals(db, [o.id for o in active]).items():
+        if pid in per_product:
+            per_product[pid]["packs"] = [{"pack_litres": k, "label": pack_label(k), "packets": v}
+                                         for k, v in sorted(packs.items())]
     by_product = sorted(per_product.values(), key=lambda t: ((products[t["product_id"]].sort_order or 0) if t["product_id"] in products else 0, t["product_id"]))
     counts = {}
     for o in active:
@@ -190,7 +211,9 @@ def create_order(payload: CreateOrderSchema, db: Session = Depends(get_db)):
     if not cust:
         raise HTTPException(status_code=404, detail="Customer not found")
     deliv_date = _parse_day(payload.delivery_date)
-    order = set_day_quantity(db, cust, deliv_date, [(i.product_id, i.quantity) for i in payload.items], placed_by="admin", is_admin=True)
+    parts = [x.model_dump() for x in payload.parts] if payload.parts is not None else None
+    order = set_day_quantity(db, cust, deliv_date, [(i.product_id, i.quantity) for i in payload.items],
+                             placed_by="admin", is_admin=True, parts=parts)
 
     credit_warning = None
     # Credit limit 0 means no limit has been set for this customer

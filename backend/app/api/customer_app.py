@@ -25,6 +25,7 @@ from backend.app.services.claims_service import (
 from backend.app.services.order_lines import litres_per_unit, whole_unit
 from backend.app.services.daily_orders import customer_days, cutoff_same_day, cutoff_text, cutoff_time, set_day_quantity
 from backend.app.services.order_pricing import customer_unit_price, fill_order_items
+from backend.app.services.order_parts import active_points, order_packs, pack_label, point_dict
 
 router = APIRouter(prefix="/me", tags=["Customer App"])
 
@@ -43,8 +44,17 @@ class PlaceOrderSchema(BaseModel):
     notes: Optional[str] = None
 
 
+class OrderPartIn(BaseModel):
+    product_id: int
+    quantity: float
+    point_id: Optional[int] = None  # which delivery place
+    pack_litres: Optional[float] = None  # packet size (0.5 = 500 ML)
+
+
 class DayOrderSchema(BaseModel):
-    items: List[OrderItemIn]
+    items: List[OrderItemIn] = []
+    # Per delivery place / packet size. Newer apps send this; then items is not needed.
+    parts: Optional[List[OrderPartIn]] = None
 
 
 class DeletionSchema(BaseModel):
@@ -120,6 +130,8 @@ def products(customer: Customer = Depends(get_current_customer), db: Session = D
                        # Sizes of one product (500 ML, 1 L) share group_name; shown together in the order form
                        "group_name": p.group_name or p.product_name, "variant_name": p.variant_name,
                        "litres_per_unit": litres_per_unit(p),
+                       # Ordered in packets of these sizes (litres); the rate stays per litre
+                       "order_packs": [{"litres": v, "label": pack_label(v)} for v in order_packs(p)],
                        "unit": p.unit, "whole": whole_unit(p.unit), "pack_size": p.pack_size, "mrp": p.mrp,
                        "description": p.description, "gst_rate": p.gst_rate or 0.0,
                        "standard_b2b_price": p.standard_b2b_price, "custom_price": price,
@@ -167,8 +179,16 @@ def my_days(start: Optional[date] = None, days: int = 7,
 def set_my_day(day: date, payload: DayOrderSchema,
                customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
     """Set how much milk is needed on a day. All quantities 0 = no milk that day."""
-    set_day_quantity(db, customer, day, [(i.product_id, i.quantity) for i in payload.items], placed_by="customer app")
+    parts = [x.model_dump() for x in payload.parts] if payload.parts is not None else None
+    set_day_quantity(db, customer, day, [(i.product_id, i.quantity) for i in payload.items], placed_by="customer app",
+                     parts=parts)
     return customer_days(db, customer, day, 1)[0]
+
+
+@router.get("/delivery-points")
+def my_delivery_points(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
+    """The customer's delivery places (set by the dairy). Empty: everything goes to the delivery address."""
+    return [{"id": p.id, "name": p.name, "address": p.address} for p in active_points(db, customer.id)]
 
 
 @router.post("/account-deletion")

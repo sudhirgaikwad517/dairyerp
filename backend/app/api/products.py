@@ -19,6 +19,7 @@ from backend.app.database import get_db
 from backend.app.models.entities import (AuditLog, CustomerPricing, DeliveryClaim, Order, OrderItem, Product,
                                          ProductionBatch, User)
 from backend.app.services.order_lines import UNITS, gst_split, litres_per_unit, whole_unit
+from backend.app.services.order_parts import clean_packs, order_packs
 from backend.app.services.order_pricing import OPEN_ORDER_STATUSES, reprice_open_orders
 
 router = APIRouter(prefix="/products", tags=["Products"])
@@ -29,6 +30,7 @@ class ProductIn(BaseModel):
     product_name: str  # with a size: the product's name without the size ("Cow Milk Brand Pouch")
     variant_name: Optional[str] = None  # pack size, e.g. "500 ML"
     litres_per_unit: Optional[float] = None  # litres of milk in one unit, e.g. 0.5
+    order_packs: Optional[List[float]] = None  # litre product ordered in packets: [0.5, 1] = 500 ML and 1 L
     category: str = "Milk"
     unit: str = "L"
     pack_size: Optional[str] = None
@@ -68,6 +70,7 @@ class GroupIn(BaseModel):
     description: Optional[str] = None
     sort_order: int = 0
     variants: List[VariantIn]
+    order_packs: Optional[List[float]] = None  # litre product ordered in packets, e.g. [0.5, 1]
 
 
 # Units a litre product may be switched to after it was ordered: the same quantities, now named as packs
@@ -94,6 +97,7 @@ def _out(db: Session, p: Product) -> dict:
         # Sizes of one product share group_name; a product without sizes is its own group
         "group_name": p.group_name or p.product_name, "variant_name": p.variant_name,
         "litres_per_unit": p.litres_per_unit, "litres_in_unit": litres_per_unit(p),
+        "order_packs": order_packs(p),
         "unit_whole": whole_unit(p.unit), "pack_size": p.pack_size, "description": p.description,
         "standard_b2b_price": p.standard_b2b_price, "mrp": p.mrp, "cost_price": p.cost_price,
         "gst_rate": p.gst_rate or 0.0, "hsn_code": p.hsn_code, "sort_order": p.sort_order or 0,
@@ -163,6 +167,9 @@ def _clean(db: Session, payload: ProductIn, existing: Optional[Product] = None) 
     return {
         "product_name": name, "group_name": group if variant else None, "variant_name": variant,
         "litres_per_unit": round(lpu, 4) if lpu else None,
+        # None = not sent (keep what is saved); [] = not ordered in packets
+        "order_packs": (clean_packs(payload.order_packs, payload.unit) if payload.order_packs is not None
+                        else (existing.order_packs if existing and payload.unit == "L" else None)),
         "category": category[:50], "unit": payload.unit,
         "pack_size": ((payload.pack_size or "").strip() or None), "description": ((payload.description or "").strip()[:200] or None),
         "standard_b2b_price": round(payload.standard_b2b_price, 2),
@@ -300,6 +307,7 @@ def save_group(payload: GroupIn, admin: User = Depends(require_admin), db: Sessi
             category=payload.category, unit=payload.unit, gst_rate=payload.gst_rate, hsn_code=payload.hsn_code,
             description=payload.description, sort_order=payload.sort_order, standard_b2b_price=v.standard_b2b_price,
             mrp=v.mrp, cost_price=v.cost_price, sku=v.sku, min_order_quantity=v.min_order_quantity,
+            order_packs=payload.order_packs,
         )
         if v.id:
             p = db.query(Product).filter(Product.id == v.id).first()

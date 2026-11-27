@@ -205,8 +205,16 @@ class ApiService {
   }
 
   /// Set a day's milk; all quantities 0 means no milk that day.
-  static Future<DayPlan> setDay(DateTime day, List<Map<String, dynamic>> items) async {
-    return DayPlan.fromJson(await _send('PUT', '/me/days/${_isoDate(day)}', body: {'items': items}));
+  /// Sets a day's order. `parts` (place, product, packet size, quantity) replaces `items` when given.
+  static Future<DayPlan> setDay(DateTime day, List<Map<String, dynamic>> items, {List<Map<String, dynamic>>? parts}) async {
+    return DayPlan.fromJson(await _send('PUT', '/me/days/${_isoDate(day)}',
+        body: {'items': items, 'parts': ?parts}));
+  }
+
+  /// The customer's delivery places (empty: one delivery address).
+  static Future<List<DeliveryPlace>> getDeliveryPlaces() async {
+    final List list = await _send('GET', '/me/delivery-points');
+    return list.map((p) => DeliveryPlace.fromJson(p)).toList();
   }
 
   static Future<ClaimOptions> getClaimableDays() async {

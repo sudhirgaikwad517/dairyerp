@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date
@@ -9,8 +10,9 @@ from backend.app.database import get_db
 from backend.app.services.billing_service import main_product, outstanding_parts, unbilled_amounts
 from backend.app.services.order_pricing import set_customer_price
 from backend.app.models.entities import (
-    Branch, Customer, CustomerLedger, CustomerPricing, DeliveryRoute, Product, User
+    Branch, Customer, CustomerLedger, CustomerPricing, DeliveryPoint, DeliveryRoute, Product, User
 )
+from backend.app.services.order_parts import point_dict
 
 router = APIRouter(prefix="/customers", tags=["Customers"])
 
@@ -130,6 +132,10 @@ def list_customers(db: Session = Depends(get_db)):
     for cp in db.query(CustomerPricing).all():
         own_rates.setdefault(cp.customer_id, {})[cp.product_id] = cp.custom_price
     unbilled = unbilled_amounts(db)
+    places = {}
+    for pt in db.query(DeliveryPoint).filter(DeliveryPoint.is_active == True).order_by(  # noqa: E712
+            DeliveryPoint.stop_sequence, DeliveryPoint.id).all():
+        places.setdefault(pt.customer_id, []).append({"id": pt.id, "name": pt.name})
     result = []
     for c in customers:
         milk = main_product(db, c.id)
@@ -161,6 +167,8 @@ def list_customers(db: Session = Depends(get_db)):
             "transport_allocation_method": c.transport_allocation_method,
             "negotiated_transport_rate_per_litre": c.negotiated_transport_rate_per_litre,
             "is_active": c.is_active,
+            # Delivery places (orders are split per place); empty = one address
+            "points": places.get(c.id, []),
             "has_login": c.user_id in logins,
             "login_active": bool(c.user_id in logins and logins[c.user_id].is_active),
         })
@@ -251,3 +259,88 @@ def update_customer(customer_id: int, payload: CustomerSchema, admin: User = Dep
         login.full_name = customer.business_name
     db.commit()
     return {"status": "success", "message": f"{customer.business_name} updated"}
+
+
+# ---- Delivery places of a customer (one brand, several shops / godowns) ----
+
+class DeliveryPointSchema(BaseModel):
+    name: str
+    address: str
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+    route_id: Optional[int] = None  # empty: the customer's route
+    driver_id: Optional[int] = None  # empty: the route's delivery boy
+    stop_sequence: int = 1
+    is_active: bool = True
+
+
+def _point_lookups(db: Session):
+    routes = {r.id: r for r in db.query(DeliveryRoute).all()}
+    drivers = {u.id: u for u in db.query(User).filter(User.role == "driver").all()}
+    return routes, drivers
+
+
+def _check_point(db: Session, customer_id: int, payload: DeliveryPointSchema, point_id: Optional[int] = None) -> None:
+    name = (payload.name or "").strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Enter the place name, e.g. Kandivali")
+    if len(name) > 100:
+        raise HTTPException(status_code=400, detail="Place name is too long")
+    if not (payload.address or "").strip():
+        raise HTTPException(status_code=400, detail="Enter the address of the place")
+    if payload.route_id and not db.query(DeliveryRoute).filter(DeliveryRoute.id == payload.route_id).first():
+        raise HTTPException(status_code=400, detail="Selected route does not exist")
+    if payload.driver_id and not db.query(User).filter(User.id == payload.driver_id, User.role == "driver").first():
+        raise HTTPException(status_code=400, detail="Selected delivery boy does not exist")
+    same = db.query(DeliveryPoint).filter(DeliveryPoint.customer_id == customer_id,
+                                          func.lower(DeliveryPoint.name) == name.lower())
+    if point_id:
+        same = same.filter(DeliveryPoint.id != point_id)
+    if same.first():
+        raise HTTPException(status_code=400, detail=f"This customer already has a place named {name}")
+
+
+def _set_point(p: DeliveryPoint, payload: DeliveryPointSchema) -> None:
+    p.name = payload.name.strip()
+    p.address = payload.address.strip()
+    p.contact_person = (payload.contact_person or "").strip() or None
+    p.phone = (payload.phone or "").strip() or None
+    p.route_id = payload.route_id or None
+    p.driver_id = payload.driver_id or None
+    p.stop_sequence = max(1, payload.stop_sequence or 1)
+    p.is_active = payload.is_active
+
+
+@router.get("/{customer_id}/points")
+def list_points(customer_id: int, db: Session = Depends(get_db)):
+    routes, drivers = _point_lookups(db)
+    rows = db.query(DeliveryPoint).filter(DeliveryPoint.customer_id == customer_id).order_by(
+        DeliveryPoint.is_active.desc(), DeliveryPoint.stop_sequence, DeliveryPoint.id).all()
+    return [point_dict(p, routes, drivers) for p in rows]
+
+
+@router.post("/{customer_id}/points")
+def add_point(customer_id: int, payload: DeliveryPointSchema, admin: User = Depends(require_admin),
+              db: Session = Depends(get_db)):
+    if not db.query(Customer).filter(Customer.id == customer_id).first():
+        raise HTTPException(status_code=404, detail="Customer not found")
+    _check_point(db, customer_id, payload)
+    p = DeliveryPoint(customer_id=customer_id)
+    _set_point(p, payload)
+    db.add(p)
+    db.commit()
+    routes, drivers = _point_lookups(db)
+    return point_dict(p, routes, drivers)
+
+
+@router.put("/points/{point_id}")
+def update_point(point_id: int, payload: DeliveryPointSchema, admin: User = Depends(require_admin),
+                 db: Session = Depends(get_db)):
+    p = db.query(DeliveryPoint).filter(DeliveryPoint.id == point_id).first()
+    if not p:
+        raise HTTPException(status_code=404, detail="Delivery place not found")
+    _check_point(db, p.customer_id, payload, point_id)
+    _set_point(p, payload)
+    db.commit()
+    routes, drivers = _point_lookups(db)
+    return point_dict(p, routes, drivers)

@@ -124,6 +124,9 @@ class Product(Base):
     variant_name = Column(String(50), nullable=True)
     # Litres of milk in one unit (0.5 for a 500 ML pouch). Empty: 1 for a product sold per litre, else 0.
     litres_per_unit = Column(Float, nullable=True)
+    # Packets a litre product is ordered in, as litres per packet: "0.5,1" = 500 ML and 1 L packets.
+    # Rate stays per litre and bills count litres; the packets are only for ordering and delivery.
+    order_packs = Column(String(50), nullable=True)
 
 # 7. Customer Specific Pricing
 class CustomerPricing(Base):
@@ -137,6 +140,24 @@ class CustomerPricing(Base):
 
     customer = relationship("Customer", back_populates="pricing")
     product = relationship("Product")
+
+# 7b. A customer's delivery places (one brand, several shops / godowns). Each may go on its own
+# route and delivery boy; the customer orders per place. No places = everything to delivery_address.
+class DeliveryPoint(Base):
+    __tablename__ = "delivery_points"
+    id = Column(Integer, primary_key=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False, index=True)
+    name = Column(String(100), nullable=False)  # "Kandivali", "Mira Road"
+    address = Column(Text, nullable=False)
+    contact_person = Column(String(100), nullable=True)
+    phone = Column(String(20), nullable=True)
+    route_id = Column(Integer, ForeignKey("delivery_routes.id"), nullable=True)  # empty: the customer's route
+    driver_id = Column(Integer, ForeignKey("users.id"), nullable=True)  # empty: the route's delivery boy
+    stop_sequence = Column(Integer, default=1)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    customer = relationship("Customer")
 
 # 9. Order & Order Items
 class Order(Base):
@@ -177,6 +198,18 @@ class OrderItem(Base):
 
     order = relationship("Order", back_populates="items")
     product = relationship("Product")
+
+# How an order is made up: per delivery place and per packet size. The order items keep the total per
+# product (in the product's unit, litres for milk), which is what is priced and billed.
+class OrderPart(Base):
+    __tablename__ = "order_parts"
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(Integer, ForeignKey("orders.id"), nullable=False, index=True)
+    product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
+    point_id = Column(Integer, ForeignKey("delivery_points.id"), nullable=True)  # empty: the customer's address
+    pack_litres = Column(Float, nullable=True)  # 0.5 = 500 ML packets; empty: quantity in the product's unit
+    quantity = Column(Float, nullable=False)  # packets, or the product's unit
+    delivered_quantity = Column(Float, nullable=True)  # same unit as quantity, set by the delivery boy
 
 # Transport: one total cost per day for all deliveries (vehicles, drivers, fuel together).
 # Cost per litre for a day = this amount / milk delivered to all customers that day.
@@ -241,6 +274,7 @@ class Delivery(Base):
     collected_amount = Column(Float, default=0.0)
     collected_payment_method = Column(String(30), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    point_id = Column(Integer, ForeignKey("delivery_points.id"), nullable=True)  # one delivery per place of the order
 
     trip = relationship("DeliveryTrip", back_populates="deliveries")
     order = relationship("Order")

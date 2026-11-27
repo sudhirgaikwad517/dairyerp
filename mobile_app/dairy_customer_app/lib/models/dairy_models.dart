@@ -98,6 +98,7 @@ class ProductItem {
   final String description;
   final String groupName; // sizes of one product share it ('Cow Milk Brand Pouch')
   final String variantName; // the size, e.g. '500 ML'; empty for a product without sizes
+  final List<PackSize> packs; // ordered in packets of these sizes (rate stays per litre); empty = in its unit
 
   ProductItem({
     required this.id,
@@ -111,6 +112,7 @@ class ProductItem {
     this.description = '',
     this.groupName = '',
     this.variantName = '',
+    this.packs = const [],
   });
 
   bool get isSpecialPrice => price < b2bPrice;
@@ -132,8 +134,66 @@ class ProductItem {
       description: json['description'] ?? '',
       groupName: json['group_name'] ?? '',
       variantName: json['variant_name'] ?? '',
+      packs: ((json['order_packs'] as List?) ?? []).map((e) => PackSize.fromJson(e)).toList(),
     );
   }
+}
+
+/// A packet size a litre product is ordered in: 0.5 L = '500 ML'.
+class PackSize {
+  final double litres;
+  final String label;
+  const PackSize(this.litres, this.label);
+
+  factory PackSize.fromJson(Map<String, dynamic> json) => PackSize(_num(json['litres']), json['label'] ?? '');
+}
+
+/// One of the customer's delivery places (set by the dairy), e.g. Kandivali shop.
+class DeliveryPlace {
+  final int id;
+  final String name;
+  final String address;
+  const DeliveryPlace({required this.id, required this.name, this.address = ''});
+
+  factory DeliveryPlace.fromJson(Map<String, dynamic> json) =>
+      DeliveryPlace(id: json['id'], name: json['name'] ?? '', address: json['address'] ?? '');
+}
+
+/// How a day's order is split: per delivery place and packet size.
+class DayPart {
+  final int productId;
+  final String productName;
+  final String unit;
+  final int? pointId;
+  final String? pointName;
+  final double? packLitres;
+  final double quantity; // packets, or the product's unit
+  final String text; // '20 x 500 ML' / '15 Liter'
+  final double? deliveredQuantity;
+
+  DayPart({required this.productId, required this.productName, required this.unit, this.pointId, this.pointName,
+      this.packLitres, required this.quantity, required this.text, this.deliveredQuantity});
+
+  factory DayPart.fromJson(Map<String, dynamic> json) => DayPart(
+        productId: json['product_id'],
+        productName: json['product_name'] ?? '',
+        unit: json['unit'] ?? 'L',
+        pointId: json['point_id'],
+        pointName: json['point_name'],
+        packLitres: json['pack_litres'] == null ? null : _num(json['pack_litres']),
+        quantity: _num(json['quantity']),
+        text: json['text'] ?? '',
+        deliveredQuantity: json['delivered_quantity'] == null ? null : _num(json['delivered_quantity']),
+      );
+}
+
+/// 'Kandivali: 20 x 500 ML, 10 x 1 L Cow Milk • Mira Road: 6 x 1 L Cow Milk'
+String partsText(List<DayPart> parts) {
+  final byPlace = <String, List<String>>{};
+  for (final x in parts) {
+    byPlace.putIfAbsent(x.pointName ?? '', () => []).add('${x.text} ${x.productName}');
+  }
+  return byPlace.entries.map((e) => '${e.key.isEmpty ? '' : '${e.key}: '}${e.value.join(', ')}').join('\n');
 }
 
 class OrderLine {
@@ -321,6 +381,7 @@ class DayPlan {
   final bool ordersClosed;
   final DateTime orderDeadline; // last time the customer can place / change this day's order
   final double? deliveredLitres;
+  final List<DayPart> parts; // split per delivery place / packet size; empty = not split
 
   DayPlan({
     required this.date,
@@ -336,6 +397,7 @@ class DayPlan {
     required this.ordersClosed,
     required this.orderDeadline,
     required this.deliveredLitres,
+    this.parts = const [],
   });
 
   bool get hasOrder => items.isNotEmpty;
@@ -385,6 +447,7 @@ class DayPlan {
         ordersClosed: json['orders_closed'] == true,
         orderDeadline: DateTime.parse(json['order_deadline']),
         deliveredLitres: json['delivery'] == null ? null : _num(json['delivery']['delivered_litres']),
+        parts: ((json['parts'] as List?) ?? []).map((x) => DayPart.fromJson(x)).toList(),
       );
 }
 
