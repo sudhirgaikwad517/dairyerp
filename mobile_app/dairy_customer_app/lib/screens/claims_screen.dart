@@ -207,10 +207,15 @@ class _NewClaimScreenState extends State<NewClaimScreen> {
   double get _available => _product?.availableQty ?? (_day?.availableQty ?? 0);
   double get _rate => _product?.rate ?? (_day?.rate ?? 0);
 
-  Future<void> _addPhoto(ImageSource source) async {
+  Future<void> _addPhoto() async {
     if (_photos.length >= _maxPhotos) return;
     try {
-      final photo = await _picker.pickImage(source: source, maxWidth: 1600, imageQuality: 85);
+      final photo = await _picker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.rear,
+        maxWidth: 1600,
+        imageQuality: 85,
+      );
       if (photo == null) return;
       final bytes = await photo.readAsBytes();
       setState(() {
@@ -220,7 +225,7 @@ class _NewClaimScreenState extends State<NewClaimScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the camera / gallery. Check app permissions.')),
+          const SnackBar(content: Text('Could not open the camera. Check app permissions.')),
         );
       }
     }
@@ -398,20 +403,19 @@ class _NewClaimScreenState extends State<NewClaimScreen> {
                                     ),
                                   ],
                                 )),
-                            if (_photos.length < _maxPhotos) ...[
+                            // Camera only, no gallery: the photo must be taken now, so an
+                            // old photo from another day cannot be sent as proof.
+                            if (_photos.length < _maxPhotos)
                               OutlinedButton.icon(
-                                onPressed: () => _addPhoto(ImageSource.camera),
+                                onPressed: _addPhoto,
                                 icon: const Icon(Icons.photo_camera),
-                                label: const Text('Camera'),
+                                label: const Text('Take Photo'),
                               ),
-                              OutlinedButton.icon(
-                                onPressed: () => _addPhoto(ImageSource.gallery),
-                                icon: const Icon(Icons.photo_library),
-                                label: const Text('Gallery'),
-                              ),
-                            ],
                           ],
                         ),
+                        const SizedBox(height: 4),
+                        const Text('Take the photo now with the camera. Photos from the gallery are not allowed.',
+                            style: TextStyle(fontSize: 12, color: Colors.black54)),
                         if (_error != null) ...[
                           const SizedBox(height: 12),
                           Text(_error!, style: const TextStyle(color: AppTheme.alertRose)),
