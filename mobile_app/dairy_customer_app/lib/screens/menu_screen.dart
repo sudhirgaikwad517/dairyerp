@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/dev_credit.dart';
@@ -13,6 +14,7 @@ import '../widgets/ui.dart';
 import 'bills_screen.dart';
 import 'claims_screen.dart';
 import 'daily_orders_screen.dart';
+import 'delivery_places_screen.dart';
 import 'ledger_screen.dart';
 import 'order_history_screen.dart';
 
@@ -28,10 +30,14 @@ class MenuScreen extends StatefulWidget {
 
 class _MenuScreenState extends State<MenuScreen> {
   CustomerProfile? _profile;
+  String? _version;
 
   @override
   void initState() {
     super.initState();
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) setState(() => _version = 'Version ${info.version} (${info.buildNumber})');
+    }).catchError((_) {});
     ApiService.getProfile().then((p) {
       if (mounted) setState(() => _profile = p);
     }).catchError((_) {});
@@ -163,6 +169,7 @@ class _MenuScreenState extends State<MenuScreen> {
             ActionTile(icon: Icons.add_shopping_cart_outlined, label: 'Order Milk', onTap: () => _push(const DailyOrdersScreen())),
             ActionTile(icon: Icons.event_note_outlined, label: 'Upcoming Orders', onTap: () => _push(const DailyOrdersScreen())),
             ActionTile(icon: Icons.history, label: 'Order History', onTap: () => _push(const OrderHistoryScreen())),
+            ActionTile(icon: Icons.location_on_outlined, label: 'Delivery Places', onTap: () => _push(const DeliveryPlacesScreen())),
           ]),
           const SectionHeader('Billing & Invoices'),
           TileGrid(children: [
@@ -193,6 +200,10 @@ class _MenuScreenState extends State<MenuScreen> {
               child: Text([p.dairyName, p.dairyContact, p.dairyEmail].where((x) => x.isNotEmpty).join('\n'),
                   textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
             ),
+          ],
+          if (_version != null) ...[
+            const SizedBox(height: 12),
+            Center(child: Text(_version!, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted))),
           ],
           const SizedBox(height: 16),
           const DevCredit(),

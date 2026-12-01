@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from backend.app.core.security import get_current_customer, get_current_user
 from backend.app.database import get_db
 from backend.app.models.entities import (
-    AccountDeletionRequest, Customer, CustomerComplaint, CustomerLedger, Invoice, Order, OrderItem, Product, User
+    AccountDeletionRequest, Customer, CustomerComplaint, CustomerLedger, DeliveryPoint, Invoice, Order, OrderItem,
+    OrderPart, Product, User
 )
+from sqlalchemy import func
 from backend.app.services.bill_pdf import render_bills_pdf
 from backend.app.services import notifications
 from backend.app.services.attachments import save_photo, save_photos
@@ -187,8 +189,110 @@ def set_my_day(day: date, payload: DayOrderSchema,
 
 @router.get("/delivery-points")
 def my_delivery_points(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
-    """The customer's delivery places (set by the dairy). Empty: everything goes to the delivery address."""
-    return [{"id": p.id, "name": p.name, "address": p.address} for p in active_points(db, customer.id)]
+    """The customer's delivery places. Empty: everything goes to the delivery address."""
+    return [_my_point(p) for p in active_points(db, customer.id)]
+
+
+# ---- The customer's own delivery places (added / changed / removed from the app or portal) ----
+
+MAX_MY_POINTS = 20
+DONE_STATUSES = ("cancelled", "delivered", "invoiced", "paid")
+
+
+class MyPointSchema(BaseModel):
+    name: str
+    address: str
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+
+
+def _my_point(p: DeliveryPoint) -> dict:
+    return {"id": p.id, "name": p.name, "address": p.address, "contact_person": p.contact_person, "phone": p.phone}
+
+
+def _clean_my_point(db: Session, customer: Customer, payload: MyPointSchema, point_id: Optional[int] = None) -> dict:
+    name = " ".join((payload.name or "").split())
+    address = (payload.address or "").strip()
+    contact = " ".join((payload.contact_person or "").split()) or None
+    phone = "".join(ch for ch in (payload.phone or "") if ch.isdigit() or ch == "+") or None
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Enter the place name, e.g. Kandivali shop")
+    if len(name) > 100:
+        raise HTTPException(status_code=400, detail="Place name is too long")
+    if len(address) < 5:
+        raise HTTPException(status_code=400, detail="Enter the full address of the place")
+    if len(address) > 500:
+        raise HTTPException(status_code=400, detail="Address is too long")
+    if contact and len(contact) > 100:
+        raise HTTPException(status_code=400, detail="Contact name is too long")
+    if phone and not (10 <= len(phone.lstrip("+")) <= 13):
+        raise HTTPException(status_code=400, detail="Enter a valid phone number")
+    same = db.query(DeliveryPoint).filter(DeliveryPoint.customer_id == customer.id,
+                                          DeliveryPoint.is_active == True,  # noqa: E712
+                                          func.lower(DeliveryPoint.name) == name.lower())
+    if point_id:
+        same = same.filter(DeliveryPoint.id != point_id)
+    existing = same.first()
+    if existing:
+        raise HTTPException(status_code=400, detail=f"You already have a place named {existing.name}")
+    return {"name": name, "address": address, "contact_person": contact, "phone": phone}
+
+
+def _owned_point(db: Session, customer: Customer, point_id: int) -> DeliveryPoint:
+    p = db.query(DeliveryPoint).filter(DeliveryPoint.id == point_id, DeliveryPoint.customer_id == customer.id,
+                                       DeliveryPoint.is_active == True).first()  # noqa: E712
+    if not p:
+        raise HTTPException(status_code=404, detail="Delivery place not found")
+    return p
+
+
+@router.post("/delivery-points")
+def add_my_point(payload: MyPointSchema, customer: Customer = Depends(get_current_customer),
+                 db: Session = Depends(get_db)):
+    """Add a delivery place. It goes on the customer's own route until the dairy sets another."""
+    if len(active_points(db, customer.id)) >= MAX_MY_POINTS:
+        raise HTTPException(status_code=400, detail=f"You can have at most {MAX_MY_POINTS} delivery places")
+    data = _clean_my_point(db, customer, payload)
+    last = active_points(db, customer.id)
+    p = DeliveryPoint(customer_id=customer.id, stop_sequence=(max((x.stop_sequence or 1) for x in last) + 1) if last else 1,
+                      is_active=True, **data)
+    db.add(p)
+    notifications.delivery_place_changed(db, customer, "added", p.name, p.address)
+    db.commit()
+    return _my_point(p)
+
+
+@router.put("/delivery-points/{point_id}")
+def update_my_point(point_id: int, payload: MyPointSchema, customer: Customer = Depends(get_current_customer),
+                    db: Session = Depends(get_db)):
+    """Change a place's name, address or contact. The route / delivery boy stay as the dairy set them."""
+    p = _owned_point(db, customer, point_id)
+    data = _clean_my_point(db, customer, payload, point_id)
+    changed = p.name != data["name"] or p.address != data["address"]
+    for k, v in data.items():
+        setattr(p, k, v)
+    if changed:
+        notifications.delivery_place_changed(db, customer, "changed", p.name, p.address)
+    db.commit()
+    return _my_point(p)
+
+
+@router.delete("/delivery-points/{point_id}")
+def remove_my_point(point_id: int, customer: Customer = Depends(get_current_customer),
+                    db: Session = Depends(get_db)):
+    """Remove a place. Not while milk is still ordered for it (past deliveries keep the place name)."""
+    p = _owned_point(db, customer, point_id)
+    pending = db.query(Order.delivery_date).join(OrderPart, OrderPart.order_id == Order.id).filter(
+        Order.customer_id == customer.id, OrderPart.point_id == p.id, OrderPart.quantity > 0,
+        Order.status.notin_(DONE_STATUSES), Order.delivery_date >= date.today() - timedelta(days=1)).order_by(Order.delivery_date).first()
+    if pending:
+        raise HTTPException(status_code=400,
+                            detail=f"Milk is ordered for {p.name} on {pending[0].strftime('%d %b %Y')}. "
+                                   f"Remove {p.name} from that order first.")
+    p.is_active = False
+    notifications.delivery_place_changed(db, customer, "removed", p.name, p.address)
+    db.commit()
+    return {"status": "success", "message": f"{p.name} removed"}
 
 
 @router.post("/account-deletion")

@@ -188,6 +188,18 @@ def deletion_requested(db: Session, name: str, phone: Optional[str], source: str
                  f"Settle any dues, then mark the customer inactive.", "customers", customer_id)
 
 
+def delivery_place_changed(db: Session, customer: Customer, action: str, name: str, address: str) -> None:
+    """The customer added / changed / removed one of their delivery places from the app or portal."""
+    body = f"{customer.business_name} {action} the delivery place {name}"
+    if action != "removed":
+        body += f": {address}. It goes on the customer's own route until you set a route / delivery boy for it " \
+                f"(Customers → map pin)."
+    else:
+        body += "."
+    notify_admin(db, "delivery_place", f"Delivery place {action}: {customer.business_name}", body, "customers",
+                 customer.id)
+
+
 def bill_created(db: Session, inv: Invoice, label: str, advance: float, what: str) -> None:
     paid = f" {money(advance)} paid from your advance." if advance > 0 else ""
     due = f" Please pay by {day_text(inv.due_date)}." if inv.due_date and advance < inv.total_amount else ""

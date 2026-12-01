@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/format.dart';
 import '../widgets/order_details.dart';
 import '../widgets/ui.dart';
+import 'delivery_places_screen.dart';
 import 'error_view.dart';
 import '../widgets/floating_nav_bar.dart';
 
@@ -56,6 +57,11 @@ class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
     }
   }
 
+  Future<void> _openPlaces() async {
+    final changed = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const DeliveryPlacesScreen()));
+    if (changed == true && mounted) _load();
+  }
+
   Future<void> _open(DayPlan day) async {
     final updated = await showDayOrderSheet(context, day, products: _products, places: _places);
     if (updated != null) {
@@ -83,7 +89,18 @@ class _DailyOrdersScreenState extends State<DailyOrdersScreen> {
                     'After that it is locked and you can only view it.',
                     icon: Icons.schedule_rounded,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _openPlaces,
+                      icon: const Icon(Icons.location_on_outlined, size: 20),
+                      label: Text(_places.isEmpty
+                          ? 'Need milk at more than one place? Add delivery places'
+                          : 'Delivery places (${_places.length}): ${_places.map((p) => p.name).join(', ')}'),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
                   ..._days.map(_dayTile),
                 ],
               ),

@@ -52,6 +52,23 @@ class ApiService {
   static void Function()? onSessionExpired;
 
   static Future<bool> restoreSession() async {
+    try {
+      return await _restoreSession().timeout(const Duration(seconds: 20));
+    } catch (_) {
+      // The saved login could not be read (e.g. Android restored an old copy of it after a
+      // reinstall, which the new install cannot decrypt). Forget it and show the login screen
+      // instead of loading forever.
+      _token = null;
+      role = null;
+      userName = null;
+      try {
+        await _storage.deleteAll();
+      } catch (_) {}
+      return false;
+    }
+  }
+
+  static Future<bool> _restoreSession() async {
     _token = await _storage.read(key: _tokenKey);
     if (_token == null) return false;
     role = await _storage.read(key: _roleKey);
@@ -215,6 +232,20 @@ class ApiService {
   static Future<List<DeliveryPlace>> getDeliveryPlaces() async {
     final List list = await _send('GET', '/me/delivery-points');
     return list.map((p) => DeliveryPlace.fromJson(p)).toList();
+  }
+
+  /// Add a delivery place (id null) or change one.
+  static Future<DeliveryPlace> saveDeliveryPlace(
+      {int? id, required String name, required String address, String contactPerson = '', String phone = ''}) async {
+    final body = {'name': name, 'address': address, 'contact_person': contactPerson, 'phone': phone};
+    final data = id == null
+        ? await _send('POST', '/me/delivery-points', body: body)
+        : await _send('PUT', '/me/delivery-points/$id', body: body);
+    return DeliveryPlace.fromJson(data);
+  }
+
+  static Future<void> removeDeliveryPlace(int id) async {
+    await _send('DELETE', '/me/delivery-points/$id');
   }
 
   static Future<ClaimOptions> getClaimableDays() async {

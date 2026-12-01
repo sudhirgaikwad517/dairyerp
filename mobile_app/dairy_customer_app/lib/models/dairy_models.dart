@@ -148,15 +148,22 @@ class PackSize {
   factory PackSize.fromJson(Map<String, dynamic> json) => PackSize(_num(json['litres']), json['label'] ?? '');
 }
 
-/// One of the customer's delivery places (set by the dairy), e.g. Kandivali shop.
+/// One of the customer's delivery places, e.g. Kandivali shop (added by the customer or the dairy).
 class DeliveryPlace {
   final int id;
   final String name;
   final String address;
-  const DeliveryPlace({required this.id, required this.name, this.address = ''});
+  final String contactPerson;
+  final String phone;
+  const DeliveryPlace({required this.id, required this.name, this.address = '', this.contactPerson = '', this.phone = ''});
 
-  factory DeliveryPlace.fromJson(Map<String, dynamic> json) =>
-      DeliveryPlace(id: json['id'], name: json['name'] ?? '', address: json['address'] ?? '');
+  factory DeliveryPlace.fromJson(Map<String, dynamic> json) => DeliveryPlace(
+        id: json['id'],
+        name: json['name'] ?? '',
+        address: json['address'] ?? '',
+        contactPerson: json['contact_person'] ?? '',
+        phone: json['phone'] ?? '',
+      );
 }
 
 /// How a day's order is split: per delivery place and packet size.
