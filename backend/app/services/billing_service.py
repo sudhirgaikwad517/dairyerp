@@ -11,6 +11,7 @@ from backend.app.models.entities import (
 )
 from backend.app.services import notifications
 from backend.app.services.order_lines import gst_split, litres_per_unit, order_lines
+from backend.app.services.order_pricing import hidden_product_ids
 
 BILL_TYPES = ("daily", "fortnightly", "monthly", "custom")
 
@@ -123,8 +124,11 @@ def main_product(db: Session, customer_id: int) -> Optional[Product]:
         p = db.query(Product).filter(Product.id == item.product_id).first()
         if p:
             return p
-    return (db.query(Product).filter(Product.unit == "L", Product.is_active == True).order_by(Product.id).first()
-            or db.query(Product).filter(Product.is_active == True).order_by(Product.id).first())
+    # Else the first product on sale that the customer sees (a litre product first)
+    hidden = hidden_product_ids(db.query(Customer).filter(Customer.id == customer_id).first())
+    on_sale = [p for p in db.query(Product).filter(Product.is_active == True).order_by(Product.id).all()  # noqa: E712
+               if p.id not in hidden]
+    return next((p for p in on_sale if p.unit == "L"), None) or (on_sale[0] if on_sale else None)
 
 
 def customer_rate(db: Session, customer_id: int, product: Optional[Product] = None) -> float:

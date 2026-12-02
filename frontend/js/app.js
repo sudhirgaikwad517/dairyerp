@@ -379,6 +379,7 @@ window.openCustomerModal = async function(customerId = null) {
 
   // One rate per product on sale (and any product this customer already has an own rate for)
   const own = (c && c.own_rates) || {};
+  const hiddenIds = new Set((c && c.hidden_product_ids) || []);
   const rateProducts = allProducts.filter(p => p.is_active || own[p.id] !== undefined);
   document.getElementById('cust-rates').innerHTML = rateProducts.length ? rateProducts.map(p => `
     <tr>
@@ -386,7 +387,9 @@ window.openCustomerModal = async function(customerId = null) {
       <td class="text-end">${inr(p.standard_b2b_price)}</td>
       <td><input type="number" step="0.01" min="0.01" class="form-control form-control-sm form-dairy-control cust-rate"
         data-product="${p.id}" placeholder="${p.standard_b2b_price}" value="${own[p.id] ?? ''}"></td>
-    </tr>`).join('') : '<tr><td colspan="3" class="text-muted small">No products yet: add them in Products.</td></tr>';
+      <td class="text-center"><input type="checkbox" class="form-check-input cust-shown" data-product="${p.id}"
+        title="Shown in the customer's app and portal" ${hiddenIds.has(p.id) ? '' : 'checked'}></td>
+    </tr>`).join('') : '<tr><td colspan="4" class="text-muted small">No products yet: add them in Products.</td></tr>';
 
   const set = (id, v) => { document.getElementById(id).value = v ?? ''; };
   document.getElementById('cust-modal-title').innerText = c ? `Edit Customer • ${c.customer_code}` : 'Add Customer';
@@ -3405,6 +3408,8 @@ function setupModalForms() {
       rates: [...document.querySelectorAll('#cust-rates .cust-rate')].map(el => ({
         product_id: parseInt(el.dataset.product), rate: el.value.trim() === '' ? null : parseFloat(el.value),
       })),
+      hidden_product_ids: [...document.querySelectorAll('#cust-rates .cust-shown')].filter(el => !el.checked)
+        .map(el => parseInt(el.dataset.product)),
       assigned_route_id: parseInt(val('cust-route')) || null,
       assigned_driver_id: parseInt(val('cust-driver')) || null,
       route_stop_sequence: parseInt(val('cust-stop')) || 1,

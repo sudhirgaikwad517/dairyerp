@@ -7,6 +7,12 @@ from backend.app.models.entities import AuditLog, Customer, CustomerPricing, Ord
 from backend.app.services.order_lines import gst_split, litres_per_unit
 
 
+def hidden_product_ids(customer: Optional[Customer]) -> set:
+    """Products the customer does not see in the app / portal and cannot order (the admin still can)."""
+    raw = (customer.hidden_products or "") if customer else ""
+    return {int(x) for x in raw.split(",") if x.strip().isdigit()}
+
+
 def customer_unit_price(db: Session, customer_id: int, product: Product) -> float:
     """Negotiated customer price if one exists, otherwise the product's standard B2B price."""
     cp = db.query(CustomerPricing).filter(

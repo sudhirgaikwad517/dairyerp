@@ -26,7 +26,7 @@ from backend.app.services.claims_service import (
 )
 from backend.app.services.order_lines import litres_per_unit, whole_unit
 from backend.app.services.daily_orders import customer_days, cutoff_same_day, cutoff_text, cutoff_time, set_day_quantity
-from backend.app.services.order_pricing import customer_unit_price, fill_order_items
+from backend.app.services.order_pricing import customer_unit_price, fill_order_items, hidden_product_ids
 from backend.app.services.order_parts import active_points, order_packs, pack_label, point_dict
 
 router = APIRouter(prefix="/me", tags=["Customer App"])
@@ -87,7 +87,9 @@ def _order_dict(db: Session, o: Order) -> dict:
 def profile(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
     milk = main_product(db, customer.id)
     dairy = get_business_profile(db)
-    active = db.query(Product).filter(Product.is_active == True).order_by(Product.sort_order, Product.id).all()
+    hidden = hidden_product_ids(customer)
+    active = [p for p in db.query(Product).filter(Product.is_active == True).order_by(Product.sort_order, Product.id).all()
+              if p.id not in hidden]
     return {
         "id": customer.id,
         "customer_code": customer.customer_code,
@@ -126,7 +128,10 @@ def profile(customer: Customer = Depends(get_current_customer), db: Session = De
 @router.get("/products")
 def products(customer: Customer = Depends(get_current_customer), db: Session = Depends(get_db)):
     result = []
+    hidden = hidden_product_ids(customer)
     for p in db.query(Product).filter(Product.is_active == True).order_by(Product.sort_order, Product.id).all():
+        if p.id in hidden:
+            continue  # the dairy does not offer this product to this customer
         price = customer_unit_price(db, customer.id, p)
         result.append({"id": p.id, "sku": p.sku, "product_name": p.product_name, "category": p.category,
                        # Sizes of one product (500 ML, 1 L) share group_name; shown together in the order form

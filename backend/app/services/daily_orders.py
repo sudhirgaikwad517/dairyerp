@@ -18,7 +18,7 @@ from backend.app.models.entities import (
 from backend.app.services import notifications
 from backend.app.services.order_lines import litres_per_unit, order_what, whole_unit
 from backend.app.services.order_parts import active_points, clean_parts, parts_view, save_parts
-from backend.app.services.order_pricing import fill_order_items
+from backend.app.services.order_pricing import fill_order_items, hidden_product_ids
 
 EDITABLE_STATUSES = ("created", "confirmed")
 DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
@@ -175,6 +175,8 @@ def set_day_quantity(db: Session, customer: Customer, day: date, items: List[Tup
             "This customer has delivery places. Choose which place gets each product "
             "(please update the app if you do not see the places)."))
     seen = set()
+    # Products the dairy does not offer this customer: only the admin can order them
+    hidden = set() if is_admin else hidden_product_ids(customer)
     for pid, qty in items:
         p = products.get(pid)
         if pid in seen:
@@ -184,6 +186,8 @@ def set_day_quantity(db: Session, customer: Customer, day: date, items: List[Tup
             raise HTTPException(status_code=400, detail="Quantity cannot be negative")
         if not p or (not p.is_active and not (is_admin and pid in already) and qty > 0):
             raise HTTPException(status_code=400, detail="One of the products is not available")
+        if qty > 0 and pid in hidden and pid not in already:
+            raise HTTPException(status_code=400, detail=f"{p.product_name} is not available for you")
         if qty > 0 and whole_unit(p.unit) and abs(qty - round(qty)) > 1e-9:
             raise HTTPException(status_code=400, detail=f"{p.product_name} is sold per {p.unit}; enter a whole number")
         if qty > 100000:

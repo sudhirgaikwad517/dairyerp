@@ -93,6 +93,8 @@ class Customer(Base):
     negotiated_transport_rate_per_litre = Column(Float, default=0.0)
     distance_from_plant_km = Column(Float, default=5.0)
     is_active = Column(Boolean, default=True)
+    # Product ids (comma-separated) this customer does not see in the app / portal and cannot order; empty = all
+    hidden_products = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     # Relationships

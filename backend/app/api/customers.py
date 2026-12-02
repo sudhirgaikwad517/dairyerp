@@ -8,7 +8,7 @@ from backend.app.api.auth import phone_taken
 from backend.app.core.security import require_admin
 from backend.app.database import get_db
 from backend.app.services.billing_service import main_product, outstanding_parts, unbilled_amounts
-from backend.app.services.order_pricing import set_customer_price
+from backend.app.services.order_pricing import hidden_product_ids, set_customer_price
 from backend.app.models.entities import (
     Branch, Customer, CustomerLedger, CustomerPricing, DeliveryPoint, DeliveryRoute, Product, User
 )
@@ -42,6 +42,8 @@ class CustomerSchema(BaseModel):
     milk_rate: Optional[float] = None
     # The customer's rate for each product (the customer form); replaces milk_rate when given
     rates: Optional[List[RateIn]] = None
+    # Products this customer does not see in the app / portal (None = leave as it is)
+    hidden_product_ids: Optional[List[int]] = None
     transport_allocation_method: str = "equal_per_litre"
     negotiated_transport_rate_per_litre: float = 0.0
 
@@ -76,6 +78,11 @@ def _validate(db: Session, payload: CustomerSchema):
             raise HTTPException(status_code=400, detail="A rate must be greater than zero (leave it empty for the standard rate)")
         if not db.query(Product).filter(Product.id == r.product_id).first():
             raise HTTPException(status_code=400, detail="One of the products was not found; reload the page")
+    if payload.hidden_product_ids:
+        hidden = set(payload.hidden_product_ids)
+        on_sale = {p.id for p in db.query(Product).filter(Product.is_active == True).all()}  # noqa: E712
+        if on_sale and on_sale <= hidden:
+            raise HTTPException(status_code=400, detail="Keep at least one product on sale visible to the customer")
     if payload.credit_limit < 0 or payload.credit_days < 0:
         raise HTTPException(status_code=400, detail="Credit limit and credit days cannot be negative")
 
@@ -97,6 +104,8 @@ def _apply(customer: Customer, payload: CustomerSchema):
     customer.is_active = payload.is_active
     customer.transport_allocation_method = payload.transport_allocation_method
     customer.negotiated_transport_rate_per_litre = payload.negotiated_transport_rate_per_litre
+    if payload.hidden_product_ids is not None:
+        customer.hidden_products = ",".join(str(i) for i in sorted(set(payload.hidden_product_ids))) or None
 
 
 def _apply_milk_settings(db: Session, customer: Customer, payload: CustomerSchema, admin: User):
@@ -163,6 +172,8 @@ def list_customers(db: Session = Depends(get_db)):
             "milk_rate": rate,
             # Own rate per product id (products not listed: standard rate)
             "own_rates": own_rates.get(c.id, {}),
+            # Products not shown in this customer's app / portal
+            "hidden_product_ids": sorted(hidden_product_ids(c)),
             "rate_product": f"{milk.product_name} (/{'Liter' if milk.unit == 'L' else milk.unit})" if milk else None,
             "transport_allocation_method": c.transport_allocation_method,
             "negotiated_transport_rate_per_litre": c.negotiated_transport_rate_per_litre,
