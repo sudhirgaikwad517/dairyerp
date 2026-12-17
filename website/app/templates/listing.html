@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts with context %}
+{% import "art.html" as art %}
+{% block main %}
+<section class="head"><div class="wrap"><div>{{ parts.crumbs_nav(crumbs) }}<h1>{{ heading }}</h1><p class="answer">{{ description }}</p></div></div></section>
+<div class="wrap list">
+  {% if seg == 'products' %}
+  <div class="grid">
+    {% for p in rows %}
+    <a class="good {{ p.drawing }}" href="{{ url_of(p) }}">
+      <div><h2>{{ p.name }}</h2><p>{{ p.summary }}</p><ul>{% for u in p.uses|lines %}<li>{{ u }}</li>{% endfor %}</ul><b>See {{ p.name }}</b></div>
+      <figure>{{ art.product(p) }}</figure>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="rows">{% for p in rows %}<a href="{{ url_of(p) }}"><h2>{{ p.name }}</h2><p>{{ p.summary }}</p></a>{% endfor %}</div>
+  {% endif %}
+</div>
+{{ parts.enquiry("Get your B2B rate") }}
+{% endblock %}

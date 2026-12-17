@@ -1,0 +1,20 @@
+# The public website (akashdairyfarm.in). Separate from the ERP: own container, database and admin login.
+name: akashweb
+services:
+  website:
+    build: .
+    image: akashweb:latest
+    container_name: akashweb
+    restart: unless-stopped
+    environment:
+      WEBSITE_URL: https://akashdairyfarm.in
+      WEBSITE_INDEXNOW: "1"
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8040:8010"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,82 @@
+{% import "parts.html" as parts with context %}
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+{% if description %}<meta name="description" content="{{ description }}">{% endif %}
+
+{% if status == 404 %}
+<meta name="robots" content="noindex">
+{% else %}
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+<link rel="canonical" href="{{ SITE }}{{ path }}">
+<meta property="og:type" content="{{ 'article' if seg == 'guides' and d else 'website' }}">
+<meta property="og:url" content="{{ SITE }}{{ path }}">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:image" content="{{ picture or SITE ~ '/static/img/og.jpg' }}">
+<meta property="og:site_name" content="{{ s.business_name }}">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+{% endif %}
+{% if s.google_verification %}<meta name="google-site-verification" content="{{ s.google_verification }}">{% endif %}
+
+{% if s.bing_verification %}<meta name="msvalidate.01" content="{{ s.bing_verification }}">{% endif %}
+
+<meta name="theme-color" content="#0f3d24">
+<link rel="icon" type="image/png" href="{{ static('img/favicon.png') }}">
+<link rel="apple-touch-icon" href="{{ static('img/icon-180.png') }}">
+<link rel="preload" href="/static/fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ static('site.css') }}">
+<script type="application/ld+json">{{ schema|jsonld }}</script>
+<script src="{{ static('site.js') }}" defer{% if s.ga_id %} data-ga="{{ s.ga_id }}"{% endif %}></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/"><img src="{{ static('img/logo-112.webp') }}" width="52" height="52" alt=""><span>{{ s.business_name }}</span></a>
+    <nav aria-label="Main">
+      {% for u, n in [('/products/', 'Products'), ('/supply/', 'Who we supply'), ('/guides/', 'Guides'), ('/about/', 'About')] %}
+      <a href="{{ u }}"{% if path.startswith(u) %} aria-current="page"{% endif %}>{{ n }}</a>
+      {% endfor %}
+    </nav>
+    <a class="call" href="tel:+91{{ s.phone }}">{{ s.phone|phone }}</a>
+    <a class="btn" href="{{ '#enquiry' if path in ['/', '/contact/'] or d else '/contact/' }}">Get a rate</a>
+    <details class="menu"><summary aria-label="Menu"><span></span></summary>
+      <div><a href="/products/">Products</a><a href="/supply/">Who we supply</a><a href="/guides/">Guides</a><a href="/about/">About</a><a href="/contact/">Contact</a></div>
+    </details>
+  </div>
+</header>
+<main id="main">
+{% block main %}{% endblock %}
+</main>
+<footer>
+  <div class="wrap">
+    <div>
+      <img src="{{ static('img/logo.webp') }}" width="120" height="120" alt="{{ s.business_name }} logo" loading="lazy">
+      <p>Milk and ghee for businesses in {{ s.areas }}.</p>
+    </div>
+    <div><h2>Products</h2>{% for p in products %}<a href="{{ url_of(p) }}">{{ p.name }}</a>{% endfor %}</div>
+    <div><h2>Who we supply</h2>{% for p in supply %}<a href="{{ url_of(p) }}">{{ p.name }}</a>{% endfor %}</div>
+    <div><h2>Contact</h2>
+      <a href="tel:+91{{ s.phone }}">+91 {{ s.phone|phone }}</a>
+      {% if s.phone2 %}<a href="tel:+91{{ s.phone2 }}">+91 {{ s.phone2|phone }}</a>{% endif %}
+
+      <a href="mailto:{{ s.email }}">{{ s.email }}</a>
+      {% if s.address %}<p>{{ s.address }}</p>{% endif %}
+
+      {% for k, n in [('google_maps', 'Google Maps'), ('instagram', 'Instagram'), ('facebook', 'Facebook')] if s[k] %}<a href="{{ s[k] }}" rel="noopener">{{ n }}</a>{% endfor %}
+    </div>
+  </div>
+  <div class="wrap fine">
+    <span>© {{ s.business_name }}{% if s.fssai %} · FSSAI Lic. No. {{ s.fssai }}{% endif %}{% if s.gstin %} · GSTIN {{ s.gstin }}{% endif %}</span>
+    <span><a href="{{ s.portal_link }}">Customer login</a> <a href="/privacy/">Privacy</a> <a href="https://www.prowexa.com" rel="noopener">Made by Prowexa Technologies</a></span>
+  </div>
+</footer>
+<div class="bar"><a href="tel:+91{{ s.phone }}">Call</a><a href="{{ parts.whatsapp() }}" rel="noopener">WhatsApp</a><a href="{{ '#enquiry' if path in ['/', '/contact/'] or d else '/contact/' }}">Get a rate</a></div>
+</body>
+</html>

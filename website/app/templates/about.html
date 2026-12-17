@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts with context %}
+{% block main %}
+<section class="head"><div class="wrap"><div>{{ parts.crumbs_nav(crumbs) }}<h1>About {{ s.business_name }}</h1></div></div></section>
+<div class="wrap article">
+  <article>{{ s.about|md }}</article>
+  <aside>
+    <img src="{{ static('img/logo.webp') }}" width="260" height="260" alt="{{ s.business_name }} logo with a Gir cow">
+    <h2>Details</h2>
+    <p>Delivers to {{ s.areas }}</p>
+    {% for label, k in [('Address', 'address'), ('FSSAI licence', 'fssai'), ('GSTIN', 'gstin'), ('Minimum order', 'min_order')] if s[k] %}<p>{{ label }}: {{ s[k] }}</p>{% endfor %}
+
+    <a href="tel:+91{{ s.phone }}"><b>+91 {{ s.phone|phone }}</b></a>
+    <a href="mailto:{{ s.email }}"><b>{{ s.email }}</b></a>
+  </aside>
+</div>
+{{ parts.enquiry("Get your B2B rate") }}
+{% endblock %}

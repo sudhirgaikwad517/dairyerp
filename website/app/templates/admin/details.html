@@ -1,0 +1,11 @@
+{% extends "admin/base.html" %}
+{% block title %}Business details | Website admin{% endblock %}
+{% block main %}
+<header><h1>Business details</h1></header>
+<p>Empty fields are not shown on the website.</p>
+<form class="edit" method="post" action="/admin/details">
+{% for name, fields in groups %}<fieldset><legend>{{ name }}</legend>
+{% for k, label, rows in fields %}<label>{{ label }}{% if rows == 1 %}<input name="{{ k }}" value="{{ s[k] or '' }}">{% else %}<textarea name="{{ k }}" rows="{{ rows }}">{{ s[k] or '' }}</textarea>{% endif %}</label>
+{% endfor %}</fieldset>{% endfor %}
+<div class="foot"><button>Save</button></div></form>
+{% endblock %}

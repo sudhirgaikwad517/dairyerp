@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts with context %}
+{% import "art.html" as art %}
+{% block main %}
+<section class="head{% if seg == 'products' %} with{% endif %}">
+  <div class="wrap">
+    <div>
+      {{ parts.crumbs_nav(crumbs) }}
+      <h1>{{ d.name if seg == 'guides' else d.title }}</h1>
+      <p class="answer">{{ d.answer }}</p>
+      {% if seg == 'guides' %}<p class="date">By {{ s.business_name }}. Updated {{ d.updated_at|day }}.</p>
+      {% else %}<div class="go"><a class="btn" href="#enquiry">Get a B2B rate</a><a class="btn line" href="{{ parts.whatsapp(d.name if seg == 'products' else '') }}" rel="noopener">WhatsApp us</a></div>{% endif %}
+
+    </div>
+    {% if seg == 'products' %}<figure class="{{ d.drawing }}">{{ art.product(d) }}</figure>{% endif %}
+
+  </div>
+</section>
+<div class="wrap article">
+  <article>
+    {% if seg == 'products' %}
+    <h2>Packs</h2>
+    <dl class="packs">{% for a, b in d.packs|pairs %}<div><dt>{{ a }}</dt><dd>{{ b }}</dd></div>{% endfor %}</dl>
+    {% if s.min_order %}<p>Minimum order: {{ s.min_order }}.</p>{% endif %}
+
+    {% endif %}
+    {{ d.body|md }}
+  </article>
+  <aside>
+    {% if seg == 'products' and d.uses %}<h2>Good for</h2><ul>{% for u in d.uses|lines %}<li>{{ u }}</li>{% endfor %}</ul>{% endif %}
+
+    <h2>{{ {'products': 'Other products', 'supply': 'We also supply', 'guides': 'More guides'}[seg] }}</h2>
+    {% for o in others %}<a href="{{ url_of(o) }}"><b>{{ o.name }}</b>{{ o.summary }}</a>{% endfor %}
+
+    {% if seg != 'products' %}<h2>Products</h2>{% for p in products %}<a href="{{ url_of(p) }}"><b>{{ p.name }}</b></a>{% endfor %}{% endif %}
+
+  </aside>
+</div>
+{{ parts.enquiry("Get a rate for " ~ (d.name if d.name.startswith("A2") else d.name|lower) if seg == 'products' else "Get your B2B rate", d.name if seg == 'products' else "") }}
+{% endblock %}

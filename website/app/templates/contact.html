@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts with context %}
+{% block main %}
+<section class="head"><div class="wrap"><div>{{ parts.crumbs_nav(crumbs) }}<h1>Get a bulk milk rate</h1>
+<p class="answer">Your rate depends on three things: the product, the litres per day and the delivery area. Send these and we can quote on the first call.</p></div></div></section>
+{{ parts.enquiry("Send your requirement", sent=sent, error=error) }}
+{% endblock %}

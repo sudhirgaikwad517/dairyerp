@@ -1,0 +1,17 @@
+{% extends "admin/base.html" %}
+{% block title %}Email and password | Website admin{% endblock %}
+{% block main %}
+<header><h1>Email and password</h1></header>
+<form class="edit" method="post" action="/admin/account/email"><fieldset><legend>Email alert for every new lead ({{ 'on' if mail_on else 'off' }})</legend>
+<label>Send alerts to<input name="alert_to" type="email" value="{{ s.alert_to or s.email }}"></label>
+<label>Mail server<input name="smtp_host" value="{{ s.smtp_host or 'smtp.hostinger.com' }}"></label>
+<label>Port<input name="smtp_port" inputmode="numeric" value="{{ s.smtp_port or '465' }}"></label>
+<label>Sending email address<input name="smtp_user" type="email" value="{{ s.smtp_user or '' }}" autocomplete="off"></label>
+<label>Password of that email<input name="smtp_password" type="password" autocomplete="new-password" placeholder="{{ 'Saved. Type only to change it.' if s.smtp_password else '' }}"></label>
+<div class="foot"><button>Save and send a test</button></div></fieldset></form>
+<form class="edit" method="post" action="/admin/account/password"><fieldset><legend>Change password of {{ user }}</legend>
+<label>Present password<input name="old" type="password" required autocomplete="current-password"></label>
+<label>New password (at least 10 characters)<input name="new" type="password" required minlength="10" autocomplete="new-password"></label>
+<label>New password again<input name="again" type="password" required minlength="10" autocomplete="new-password"></label>
+<div class="foot"><button>Change password</button></div></fieldset></form>
+{% endblock %}

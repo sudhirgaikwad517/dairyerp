@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts with context %}
+{% block main %}
+<section class="head"><div class="wrap"><div>{{ parts.crumbs_nav(crumbs) }}<h1>Privacy</h1></div></div></section>
+<div class="wrap article"><article>
+<h2>What we collect</h2>
+<p>When you send an enquiry we keep what you type: your name, mobile number, business, products, quantity, area and message. We also note the page you sent it from and the website that brought you here.</p>
+<h2>Why</h2>
+<p>To call you back, give you a rate and plan your delivery. We do not sell these details or use them for anyone else's advertising.</p>
+<h2>Calls and WhatsApp</h2>
+<p>We count how many times the call and WhatsApp buttons are used. This count does not say who used them. WhatsApp chats follow WhatsApp's own privacy policy.</p>
+{% if s.ga_id %}<h2>Google Analytics</h2>
+<p>We use Google Analytics to see which pages people visit. It sets cookies in your browser and sends usage data to Google.</p>{% endif %}
+
+<h2>See, correct or delete your details</h2>
+<p>Write to <a href="mailto:{{ s.email }}">{{ s.email }}</a> or call +91 {{ s.phone|phone }}, and we will show, correct or delete what we hold.</p>
+<h2>Customer app</h2>
+<p>The customer app and login have their own <a href="https://app.akashdairyfarm.in/privacy">privacy policy</a>.</p>
+</article></div>
+{% endblock %}

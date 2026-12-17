@@ -1,0 +1,20 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ d.name or 'New' }} | Website admin{% endblock %}
+{% block main %}
+<header><h1>{{ d.name or 'New ' ~ kinds[kind][1] }}</h1>{% if d.id and kind != 'faq' and d.active %}<a class="button" href="{{ url_of(d) }}" target="_blank" rel="noopener">View page</a>{% endif %}</header>
+<form class="edit" method="post" enctype="multipart/form-data" action="/admin/content/{{ kind }}/{{ d.id }}">
+  {% for f in kinds[kind][2] %}{% set label, rows, help = texts[f] %}
+  <label>{{ {'name': 'Question', 'body': 'Answer'}[f] if kind == 'faq' else label }}{% if rows == 1 %}<input name="{{ f }}" value="{{ d[f] or '' }}" maxlength="300"{% if f == 'name' %} required{% endif %}>
+  {% else %}<textarea name="{{ f }}" rows="{{ 5 if kind == 'faq' else rows }}"{% if f == 'body' %} required{% endif %}>{{ d[f] or '' }}</textarea>{% endif %}{% if help and kind != 'faq' %}<small>{{ help }}</small>{% endif %}</label>
+  {% endfor %}
+  {% if kind == 'product' %}
+  <label>Photo<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"><small>A clear photo of the real product. Until you add one, a drawing is shown.</small></label>
+  {% if d.image %}<div><img src="/uploads/{{ d.image }}" alt="Present photo" width="220"><label class="check"><input type="checkbox" name="remove_image" value="1"> Remove this photo</label></div>{% endif %}
+
+  <label>Drawing<select name="drawing">{% for k, n in drawings.items() %}<option value="{{ k }}"{% if d.drawing == k %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+  {% endif %}
+  <label>Place in the list (small number first)<input name="sort" inputmode="numeric" value="{{ d.sort }}"></label>
+  <label class="check"><input type="checkbox" name="active" value="1"{% if d.active %} checked{% endif %}> Show on the website</label>
+  <div class="foot"><button>Save</button>{% if d.id %}<button class="plain" name="delete" value="1" formnovalidate data-ask="Delete this for good? To take it off the website only, untick Show on the website.">Delete</button>{% endif %}</div>
+</form>
+{% endblock %}

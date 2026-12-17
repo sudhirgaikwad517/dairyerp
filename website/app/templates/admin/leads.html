@@ -1,0 +1,22 @@
+{% extends "admin/base.html" %}
+{% block title %}Leads | Website admin{% endblock %}
+{% block main %}
+<header><h1>Leads</h1><a class="button" href="/admin/leads.csv">Download for Excel</a></header>
+<dl class="stats"><div><dt>Enquiries, last 30 days</dt><dd>{{ stats.leads }}</dd></div><div><dt>WhatsApp taps</dt><dd>{{ stats.whatsapp }}</dd></div><div><dt>Call taps</dt><dd>{{ stats.call }}</dd></div></dl>
+{% if not mail_on %}<p class="msg">Email alerts are off, so new leads show only here. <a href="/admin/account">Turn them on</a></p>{% endif %}
+<div class="tools"><div class="tabs"><a href="/admin"{% if not status %} aria-current="true"{% endif %}>All {{ counts.values()|sum }}</a>{% for x in statuses %}<a href="/admin?status={{ x }}"{% if status == x %} aria-current="true"{% endif %}>{{ x|capitalize }} {{ counts[x] or 0 }}</a>{% endfor %}</div>
+<form method="get" action="/admin">{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}<input name="q" type="search" value="{{ q }}" placeholder="Name, mobile, business or area" aria-label="Search leads"></form></div>
+{% for r in rows %}
+<article class="lead {{ r.status }}">
+  <div><h2>{{ r.business or r.name }}</h2><p>{{ [r.name if r.business, r.type, r.area]|select|join(' · ') }}</p>
+    <p><b>{{ [r.products, r.quantity]|select|join(', ') or 'No product chosen' }}</b></p>
+    {% if r.message %}<p class="quote">{{ r.message }}</p>{% endif %}
+    <small>{{ r.created_at|day }}, {{ r.created_at[11:16] }} · from {{ r.source or 'unknown' }} · page {{ r.page or '-' }}{% if r.email_error %} · <span class="warn">email alert failed: {{ r.email_error }}</span>{% endif %}</small></div>
+  <div class="reach"><a class="button main" href="tel:+91{{ r.phone }}">Call {{ r.phone|phone }}</a><a class="button" target="_blank" rel="noopener" href="https://wa.me/91{{ r.phone }}?text={{ ('Hello ' ~ r.name ~ ', this is ' ~ s.business_name ~ '. Thank you for your enquiry.')|urlencode }}">WhatsApp</a></div>
+  <form method="post" action="/admin/leads/{{ r.id }}"><input type="hidden" name="back" value="{{ status }}">
+    <label>Status<select name="status">{% for x in statuses %}<option value="{{ x }}"{% if r.status == x %} selected{% endif %}>{{ x|capitalize }}</option>{% endfor %}</select></label>
+    <label>Your note<input name="note" value="{{ r.note or '' }}" maxlength="1000" placeholder="Rate given, call back on..."></label>
+    <button>Save</button><button class="plain" name="delete" value="1" data-ask="Delete this lead? It cannot be brought back.">Delete</button></form>
+</article>
+{% else %}<p class="empty">{% if q or status %}No leads match.{% else %}No leads yet. When someone fills the form on the website, it appears here.{% endif %}</p>{% endfor %}
+{% endblock %}

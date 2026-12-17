@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>{% block title %}Website admin{% endblock %}</title><link rel="icon" href="{{ static('img/favicon.png') }}"><link rel="stylesheet" href="{{ static('admin.css') }}"><script src="{{ static('admin.js') }}" defer></script></head>
+<body>
+<nav>
+  <a class="brand" href="/admin"><img src="{{ static('img/logo-112.webp') }}" width="40" height="40" alt=""> Website admin</a>
+  <a href="/admin"{% if tab == 'leads' %} aria-current="page"{% endif %}>Leads{% if fresh %} <b>{{ fresh }}</b>{% endif %}</a>
+  {% for k, v in kinds.items() %}<a href="/admin/content/{{ k }}"{% if tab == k %} aria-current="page"{% endif %}>{{ v[0] }}</a>{% endfor %}
+
+  <a href="/admin/details"{% if tab == 'details' %} aria-current="page"{% endif %}>Business details</a>
+  <a href="/admin/account"{% if tab == 'account' %} aria-current="page"{% endif %}>Email and password</a>
+  <a href="/" target="_blank" rel="noopener">View website</a>
+  <form method="post" action="/admin/logout"><button class="plain">Log out</button></form>
+</nav>
+<main>
+{% if msg %}<p class="msg" role="status">{{ msg }}</p>{% endif %}
+{% if bad %}<p class="msg bad" role="alert">{{ bad }}</p>{% endif %}
+{% block main %}{% endblock %}
+</main></body></html>

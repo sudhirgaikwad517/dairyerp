@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% import "parts.html" as parts with context %}
+{% import "art.html" as art %}
+{% block main %}
+<section class="hero">
+  {{ art.dawn() }}
+  <div class="wrap">
+    <div class="say">
+      <h1>{{ s.home_heading }}</h1>
+      <p>{{ s.home_intro }}</p>
+      <div class="go"><a class="btn" href="#enquiry">Get a B2B rate</a><a class="btn line" href="{{ parts.whatsapp() }}" rel="noopener">WhatsApp us</a></div>
+    </div>
+    <div class="shelf">{% for p in products[:4] %}<a href="{{ url_of(p) }}" class="{{ p.drawing }}" aria-label="{{ p.name }}">{{ art.product({'drawing': p.drawing}) }}</a>{% endfor %}</div>
+  </div>
+</section>
+
+<section class="wrap goods">
+  <h2>What you can order</h2>
+  <div class="grid">
+    {% for p in products %}
+    <a class="good {{ p.drawing }}" href="{{ url_of(p) }}">
+      <div><h3>{{ p.name }}</h3><p>{{ p.summary }}</p>
+        <ul>{% for u in (p.uses|lines)[:3] %}<li>{{ u }}</li>{% endfor %}</ul><b>See {{ p.name }}</b></div>
+      <figure>{{ art.product(p) }}</figure>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="calc">
+  <div class="wrap">
+    <div>
+      <h2>How much milk do you need a day?</h2>
+      <p>Fill in what you make in a day. The figures are for cow milk and are a starting point; your own yield may differ.</p>
+      <div class="two" id="calc">
+        <label for="c-cups">Cups of tea or coffee<input id="c-cups" type="number" min="0" max="100000" value="300" inputmode="numeric"></label>
+        <label for="c-ml">Milk in one cup (ml)<input id="c-ml" type="number" min="0" max="500" value="60" inputmode="numeric"></label>
+        <label for="c-khoa">Khoa (kg)<input id="c-khoa" type="number" min="0" max="10000" value="5" inputmode="decimal"></label>
+        <label for="c-paneer">Paneer (kg)<input id="c-paneer" type="number" min="0" max="10000" value="4" inputmode="decimal"></label>
+        <label for="c-curd">Curd (kg)<input id="c-curd" type="number" min="0" max="10000" value="0" inputmode="decimal"></label>
+      </div>
+    </div>
+    <div class="total">
+      <p>You need about</p>
+      <output id="c-total" for="c-cups c-ml c-khoa c-paneer c-curd">72 litres</output>
+      <div id="c-bars" aria-hidden="true"></div>
+      <a class="btn" href="#enquiry" id="c-use">Get a rate for this</a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap day">
+  <h2>From your order to your kitchen</h2>
+  <ol>
+    <li><b>Until {{ s.order_cutoff }}</b><h3>You set the quantity</h3><p>Order in the app for each delivery place, and change or cancel until {{ s.order_cutoff }} the day before.</p></li>
+    <li><b>{{ s.dispatch_time }}</b><h3>Vehicles leave</h3><p>Each route is loaded from the orders, so your milk is counted before it goes.</p></li>
+    <li><b>Morning</b><h3>Milk is handed over</h3><p>The delivery person enters the quantity given at your place. You see it in your app.</p></li>
+    <li><b>Same day</b><h3>Problems are settled</h3><p>Short or spoiled milk? Send a photo. The approved amount comes off your bill.</p></li>
+    <li><b>Month end</b><h3>One clear bill</h3><p>Litres and rate for every day on one bill. Pay by UPI or bank transfer.</p></li>
+  </ol>
+  <p>Already a customer? <a href="{{ s.app_link }}" rel="noopener">Get the Android app</a> or <a href="{{ s.portal_link }}">log in from your browser</a>.</p>
+</section>
+
+<section class="who">
+  <div class="wrap">
+    <h2>Who we supply</h2>
+    <div class="rows">{% for p in supply %}<a href="{{ url_of(p) }}"><h3>{{ p.name }}</h3><p>{{ p.summary }}</p></a>{% endfor %}</div>
+  </div>
+</section>
+
+<section class="wrap faq">
+  <h2>Questions buyers ask</h2>
+  <div>{% for f in faqs %}<details{% if loop.index < 3 %} open{% endif %}><summary><h3>{{ f.name }}</h3></summary><p>{{ f.body }}</p></details>{% endfor %}</div>
+</section>
+
+{% if guides %}
+<section class="wrap reads">
+  <h2>Before you buy milk in bulk</h2>
+  <div class="rows">{% for g in guides[:3] %}<a href="{{ url_of(g) }}"><h3>{{ g.name }}</h3><p>{{ g.summary }}</p></a>{% endfor %}</div>
+</section>
+{% endif %}
+
+{{ parts.enquiry("Get your B2B rate") }}
+{% endblock %}

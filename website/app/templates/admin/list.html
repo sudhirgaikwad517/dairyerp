@@ -1,0 +1,6 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ kinds[kind][0] }} | Website admin{% endblock %}
+{% block main %}
+<header><h1>{{ kinds[kind][0] }}</h1><a class="button main" href="/admin/content/{{ kind }}/0">Add a {{ kinds[kind][1] }}</a></header>
+<div class="items">{% for r in rows %}<a href="/admin/content/{{ kind }}/{{ r.id }}"><b>{{ r.name }}</b><span>{{ r.summary or r.body }}</span>{% if not r.active %}<i>Hidden</i>{% endif %}</a>{% else %}<p class="empty">Nothing here yet.</p>{% endfor %}</div>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% macro whatsapp(about="") -%}
+https://wa.me/91{{ s.whatsapp }}?text={{ ("Hello " ~ s.business_name ~ ", I need a B2B rate" ~ (" for " ~ about if about else "") ~ ".\nBusiness:\nQuantity per day:\nArea:")|urlencode }}
+{%- endmacro %}
+
+{% macro crumbs_nav(crumbs) %}
+<nav class="crumbs" aria-label="You are here">{% for n, u in crumbs %}{% if loop.last %}<span aria-current="page">{{ n }}</span>{% else %}<a href="{{ u }}">{{ n }}</a> / {% endif %}{% endfor %}</nav>
+{% endmacro %}
+
+{% macro enquiry(heading, pick="", sent=0, error="") %}
+<section class="ask" id="enquiry">
+  <div class="wrap">
+    <div>
+      <h2>{{ heading }}</h2>
+      <p>Tell us what you need and how much. We will call you back with a rate and tell you if your area is on a delivery route.</p>
+      <p class="or">Prefer to talk?</p>
+      <a class="big" href="tel:+91{{ s.phone }}">{{ s.phone|phone }}</a>
+      {% if s.phone2 %}<a class="big" href="tel:+91{{ s.phone2 }}">{{ s.phone2|phone }}</a>{% endif %}
+
+      <a class="btn line" href="{{ whatsapp(pick) }}" rel="noopener">Message on WhatsApp</a>
+    </div>
+    <form method="post" action="/enquiry" id="lead">
+      {% if sent %}<p class="done" role="status">Thank you. We have your enquiry and will call you back.</p>{% endif %}
+
+      <p class="error" role="alert"{% if not error %} hidden{% endif %}>{{ error }}</p>
+      <fieldset><legend>What do you need?</legend>
+        <div class="chips">{% for p in products %}<label><input type="checkbox" name="products" value="{{ p.name }}"{% if p.name == pick %} checked{% endif %}><span>{{ p.name }}</span></label>{% endfor %}</div>
+      </fieldset>
+      <div class="two">
+        <label for="f-quantity">Quantity per day<input id="f-quantity" name="quantity" maxlength="60" placeholder="e.g. 100 litres"></label>
+        <label for="f-area">Delivery area<input id="f-area" name="area" maxlength="120" placeholder="e.g. Kothrud, Pune" autocomplete="address-level2"></label>
+        <label for="f-name">Your name *<input id="f-name" name="name" required minlength="2" maxlength="100" autocomplete="name"></label>
+        <label for="f-phone">Mobile number *<input id="f-phone" name="phone" type="tel" inputmode="tel" required maxlength="16" autocomplete="tel-national"></label>
+        <label for="f-business">Business name<input id="f-business" name="business" maxlength="150" autocomplete="organization"></label>
+        <label for="f-type">Type of business<select id="f-type" name="type"><option value="">Choose</option>{% for t in BUSINESS_TYPES %}<option>{{ t }}</option>{% endfor %}</select></label>
+      </div>
+      <label for="f-message">Anything else?<textarea id="f-message" name="message" rows="2" maxlength="1000"></textarea></label>
+      <div class="trap" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <input type="hidden" name="page" value="{{ path }}"><input type="hidden" name="source" id="f-source">
+      <button class="btn">Send enquiry</button>
+      <small>We use these details only to answer your enquiry. <a href="/privacy/">Privacy</a></small>
+    </form>
+  </div>
+</section>
+{% endmacro %}

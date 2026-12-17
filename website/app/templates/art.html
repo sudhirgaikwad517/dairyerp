@@ -1,0 +1,69 @@
+{# Drawn products: one light from the left, shadow on the right. A photo uploaded in the admin replaces them. #}
+{% macro pouch(main, dark, word, small) %}
+<svg viewBox="0 0 170 236" aria-hidden="true">
+  <path d="M14 16C46 10 124 10 156 16C150 70 163 150 158 218C120 226 50 226 12 218C7 150 20 70 14 16Z" fill="#fff"/>
+  <path d="M13 92C50 78 112 104 158 84C160 130 161 178 158 218C120 226 50 226 12 218C9 176 11 130 13 92Z" fill="{{ main }}"/>
+  <path d="M13 92C50 78 112 104 158 84L158 94C112 114 50 88 13 102Z" fill="#f4b92f"/>
+  <path d="M156 16C150 70 163 150 158 218C150 220 141 221 131 222C141 150 131 70 137 14C145 14 151 15 156 16Z" fill="{{ dark }}" opacity=".26"/>
+  <path d="M28 26C25 80 30 150 25 206" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".55" fill="none"/>
+  <path d="M14 16C46 10 124 10 156 16L155 28C124 22 46 22 15 28Z" fill="#e4eadf"/>
+  <path d="M12 206C50 214 120 214 159 206L158 218C120 226 50 226 12 218Z" fill="{{ dark }}" opacity=".55"/>
+  <path d="M85 40c14 18 20 26 20 35a20 20 0 0 1-40 0c0-9 6-17 20-35Z" fill="{{ main }}"/>
+  <path d="M74 74a11 11 0 0 0 9 12" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <text x="85" y="152" text-anchor="middle" font-family="Young Serif,Georgia,serif" font-size="{{ 46 if word|length < 4 else 31 }}" fill="#fff">{{ word }}</text>
+  <text x="85" y="180" text-anchor="middle" font-family="Figtree,sans-serif" font-weight="600" font-size="15" fill="#fff">{{ small }}</text>
+</svg>
+{% endmacro %}
+
+{% macro bottle() %}
+<svg viewBox="0 0 112 250" aria-hidden="true">
+  <rect x="35" y="4" width="42" height="26" rx="5" fill="#f4b92f"/><path d="M66 4h6a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5h-6Z" fill="#c98b12"/>
+  <path d="M38 30H74V48C74 66 102 70 102 98V226Q102 244 84 244H28Q10 244 10 226V98C10 70 38 66 38 48Z" fill="#fff"/>
+  <path d="M74 30V48C74 66 102 70 102 98V226Q102 244 84 244H74C86 200 86 120 80 92C76 74 64 66 64 48V30Z" fill="#b9cbbb" opacity=".6"/>
+  <path d="M10 120H102V206H10Z" fill="#5a2f1b"/><path d="M83 120H102V206H82C85 176 85 148 83 120Z" fill="#351a0e" opacity=".6"/>
+  <path d="M10 114H102V121H10ZM10 205H102V212H10Z" fill="#f4b92f"/>
+  <path d="M21 98V222" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".5"/>
+  <text x="56" y="160" text-anchor="middle" font-family="Young Serif,Georgia,serif" font-size="22" fill="#fff">Protein</text>
+  <text x="56" y="184" text-anchor="middle" font-family="Figtree,sans-serif" font-weight="600" font-size="15" fill="#fff">milk</text>
+</svg>
+{% endmacro %}
+
+{% macro jar() %}
+<svg viewBox="0 0 180 206" aria-hidden="true">
+  <path d="M26 44H154C170 52 174 62 174 78V176Q174 200 150 200H30Q6 200 6 176V78C6 62 10 52 26 44Z" fill="#ffd564"/>
+  <path d="M10 72C50 62 120 82 173 70L174 176Q174 200 150 200H30Q6 200 6 176V78Z" fill="#f4b92f"/>
+  <path d="M154 44C170 52 174 62 174 78V176Q174 200 150 200H136C152 150 150 90 136 44Z" fill="#b87408" opacity=".45"/>
+  <g fill="#ffe392"><circle cx="30" cy="180" r="5"/><circle cx="48" cy="188" r="4"/><circle cx="112" cy="186" r="5"/><circle cx="70" cy="184" r="3"/><circle cx="134" cy="180" r="3"/></g>
+  <rect x="18" y="8" width="144" height="36" rx="8" fill="#7a2e1c"/><path d="M132 8h22a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8h-22Z" fill="#511b0f"/>
+  <path d="M30 16V36M44 16V36M58 16V36M72 16V36M86 16V36M100 16V36M114 16V36" stroke="#a3543f" stroke-width="3"/>
+  <path d="M28 92H152V162H28Z" fill="#fff"/><path d="M133 92H152V162H134Z" fill="#d9dfd2"/>
+  <text x="88" y="130" text-anchor="middle" font-family="Young Serif,Georgia,serif" font-size="36" fill="#0f3d24">Ghee</text>
+  <text x="88" y="150" text-anchor="middle" font-family="Figtree,sans-serif" font-weight="600" font-size="12" fill="#0f3d24">from cow milk</text>
+  <path d="M17 82V176" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".6"/>
+</svg>
+{% endmacro %}
+
+{% macro product(p, alt="") %}
+{% if p.image %}<img src="/uploads/{{ p.image }}" alt="{{ alt or p.name ~ ' from Akash Dairy Farm' }}" width="700" height="700" loading="lazy">
+{% elif p.drawing == 'pouch-green' %}{{ pouch('#2c7a3f', '#0b3018', 'A2', 'cow milk') }}
+{% elif p.drawing == 'bottle' %}{{ bottle() }}
+{% elif p.drawing == 'jar' %}{{ jar() }}
+{% else %}{{ pouch('#1f6fb2', '#0b3154', 'Cow', 'milk') }}{% endif %}
+{% endmacro %}
+
+{# Farm at first light, when the vehicles leave #}
+{% macro dawn() %}
+<svg class="dawn" viewBox="0 0 1600 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c3520"/><stop offset="1" stop-color="#2c6b3c"/></linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd564"/><stop offset="1" stop-color="#f4a92f"/></linearGradient>
+  </defs>
+  <path d="M0 0H1600V700H0Z" fill="url(#sky)"/>
+  <circle cx="1130" cy="330" r="200" fill="url(#sun)"/>
+  <path d="M0 470C220 380 420 450 640 410C880 366 1040 450 1240 396C1400 354 1520 380 1600 400V700H0Z" fill="#3f8148"/>
+  <g transform="translate(1390 322)"><path d="M0 34L46 0L92 34V82H0Z" fill="#7a2e1c"/><path d="M46 0L92 34V82H60V30Z" fill="#511b0f"/><path d="M-8 38L46 -4L100 38L94 44L46 8L-2 44Z" fill="#f3ead6"/><path d="M18 48H42V82H18Z" fill="#2c0f08"/></g>
+  <path d="M0 540C260 440 520 540 800 490C1080 440 1330 520 1600 462V700H0Z" fill="#28663a"/>
+  <path d="M0 590C200 548 420 600 640 566C860 532 1060 606 1280 566C1420 541 1530 556 1600 570V700H0Z" fill="#dfe9d8"/>
+  <path d="M0 606C200 564 420 616 640 582C860 548 1060 622 1280 582C1420 557 1530 572 1600 586V700H0Z" fill="#fff"/>
+</svg>
+{% endmacro %}
