@@ -200,10 +200,6 @@ def key_file(name: str):
 
 # ---- Enquiry form and click counts ------------------------------------------
 
-LABELS = dict(name="Name", phone="Mobile", business="Business", type="Type", products="Products", quantity="Quantity",
-              area="Area", message="Message", page="Page", source="Came from")
-
-
 @app.post("/enquiry")
 async def enquiry(request: Request):
     form = await request.form(max_files=0, max_fields=40)
@@ -244,9 +240,7 @@ async def enquiry(request: Request):
             lead_id = c.execute(f"INSERT INTO leads ({', '.join(lead)}, created_at) VALUES ({', '.join('?' * len(lead))}, ?)",
                                 (*lead.values(), store.now())).lastrowid
     if not old:
-        text = "\n".join(f"{LABELS[k]}: {v}" for k, v in lead.items() if v)
-        mail.lead_alert(lead_id, f"New website enquiry: {lead['business'] or name}",
-                        f"{text}\n\nWhatsApp: https://wa.me/91{phone}\nAll leads: {SITE}/admin")
+        mail.lead_alert(lead_id, *mail.lead_text(lead, lead_id))
     return answer()
 
 

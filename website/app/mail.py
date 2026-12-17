@@ -5,10 +5,14 @@ import smtplib
 import ssl
 import threading
 from email.message import EmailMessage
+from email.utils import formataddr
 
 from cryptography.fernet import Fernet, InvalidToken
 
 from . import auth, store
+from .web import SITE
+
+DOMAIN = SITE.split("://")[-1]
 
 
 def _fernet() -> Fernet:
@@ -25,7 +29,8 @@ def ready(s: dict) -> bool:
 
 def send(s: dict, subject: str, body: str) -> None:
     msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["To"] = " ".join(subject.split()), s["smtp_user"], s["alert_to"]
+    msg["Subject"], msg["To"] = " ".join(subject.split()), s["alert_to"]
+    msg["From"] = formataddr((f"{s['business_name']} Website", s["smtp_user"]))  # the name shown in the inbox
     msg.set_content(body)
     try:
         password = _fernet().decrypt(s["smtp_password"].encode()).decode()
@@ -41,6 +46,19 @@ def send(s: dict, subject: str, body: str) -> None:
     with server:
         server.login(s["smtp_user"], password)
         server.send_message(msg)
+
+
+def lead_text(lead: dict, number) -> tuple[str, str]:
+    """Subject and body. The subject alone says which website, what they want, where and who."""
+    want = ", ".join(v for v in (lead["products"] or "Enquiry", lead["quantity"], lead["area"]) if v)
+    subject = f"[{DOMAIN}] New lead: {want} - {lead['business'] or lead['name']}"
+    rows = [("Product", lead["products"] or "Not chosen"), ("Quantity per day", lead["quantity"]), ("Delivery area", lead["area"]), None,
+            ("Name", lead["name"]), ("Mobile", lead["phone"]), ("Business", lead["business"]), ("Type of business", lead["type"]),
+            ("Message", lead["message"]), None,
+            ("Website", DOMAIN), ("Form filled on", SITE + lead["page"] if lead["page"].startswith("/") else ""),
+            ("Came from", lead["source"]), ("Time", store.now()), ("Lead number", number)]
+    body = "\n".join("" if r is None else f"{r[0]}: {r[1]}" for r in rows if r is None or r[1])
+    return subject, f"{body}\n\nCall: +91 {lead['phone']}\nWhatsApp: https://wa.me/91{lead['phone']}\nAll leads: {SITE}/admin"
 
 
 def lead_alert(lead_id: int, subject: str, body: str) -> None:

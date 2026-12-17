@@ -286,8 +286,11 @@ async def email_save(request: Request):
     s = store.settings()
     if not mail.ready(s):
         return go("/admin/account", "Saved, but email stays off until all fields are filled.", True)
+    sample = dict(name="Sample Name", phone="9000000000", business="Sample Sweets", type="", products="Ghee", quantity="20 kg",
+                  area="Pune", message="This is only a test. Real leads look like this.", page="/products/ghee/", source="google.com")
+    subject, body = mail.lead_text(sample, "test")
     try:
-        await run_in_threadpool(mail.send, s, "Website email test", "Email alerts for new website enquiries are working.")
+        await run_in_threadpool(mail.send, s, subject.replace("New lead", "TEST lead"), body)
     except Exception as e:
         return go("/admin/account", f"Saved, but the test email failed: {str(e)[:150]}", True)
     return go("/admin/account", f"Saved. A test email was sent to {s['alert_to']}.")
